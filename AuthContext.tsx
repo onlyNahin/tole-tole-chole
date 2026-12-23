@@ -21,13 +21,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const fetchProfile = async (userId: string) => {
+  const fetchProfile = async (userId: string, email = user?.email) => {
     try {
       const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userId)
-        .single();
+        .maybeSingle();
 
       if (error) {
         console.error('Error fetching profile:', error);
@@ -38,6 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Map DB fields to UserProfile interface
         const mappedProfile: UserProfile = {
           id: data.id,
+          shareCity: data.share_city,
           name: data.full_name || 'User',
           username: data.username,
           age: data.age || 0,
@@ -47,7 +48,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           image: data.avatar_url || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=60',
           education: data.education,
           interests: data.interests || [],
-          email: user?.email,
+          email,
           firstName: data.first_name,
           lastName: data.last_name,
           secondaryPhoneNumber: data.secondary_mobile,
@@ -57,46 +58,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           isPremium: data.is_premium,
           isVerified: data.is_verified,
         };
-        setProfile(mappedProfile);
+        if (active.current === userId) setProfile(mappedProfile);
       }
     } catch (err) {
       console.error('Unexpected error fetching profile:', err);
+    } finally {
+      if (active.current === userId) setIsLoading(false);
     }
   };
 
+  const active = React.useRef<string | null>(null);
   useEffect(() => {
-    // Check active sessions and sets the user
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
-      if (currentUser) {
-        fetchProfile(currentUser.id);
-      } else {
-        setIsLoading(false);
-      }
-    });
-
-    // Listen for changes on auth state (logged in, signed out, etc.)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      const currentUser = session?.user ?? null;
-      setUser(currentUser);
-      if (currentUser) {
-        fetchProfile(currentUser.id);
-      } else {
-        setProfile(null);
-        setIsLoading(false);
-      }
+      const next = session?.user ?? null;
+      setUser(next);
+      if (next && active.current === next.id) return;
+      active.current = next?.id ?? null;
+      setProfile(null);
+      setIsLoading(Boolean(next));
+      if (next) void fetchProfile(next.id, next.email);
     });
-
-    return () => subscription.unsubscribe();
+    return () => { active.current = null; subscription.unsubscribe(); };
   }, []);
-
-  useEffect(() => {
-    // Ensure loading is set to false after profile is fetched or if no user
-    if (!user || profile) {
-      setIsLoading(false);
-    }
-  }, [user, profile]);
 
   const login = () => {
     // This is a legacy mock function. 
@@ -113,6 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Map UserProfile fields back to DB fields
     const dbUpdates: any = {};
+    if (updates.shareCity !== undefined) dbUpdates.share_city = updates.shareCity;
     if (updates.name !== undefined) dbUpdates.full_name = updates.name;
     if (updates.firstName !== undefined) dbUpdates.first_name = updates.firstName;
     if (updates.lastName !== undefined) dbUpdates.last_name = updates.lastName;
@@ -156,7 +140,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <AuthContext.Provider value={value}>
-      {!isLoading && children}
+      {children}
     </AuthContext.Provider>
   );
 };

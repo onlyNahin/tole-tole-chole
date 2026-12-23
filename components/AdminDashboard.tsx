@@ -894,25 +894,24 @@ const UserManagementTab: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
-  const [isAdding, setIsAdding] = useState(false);
   const [editingInterests, setEditingInterests] = useState('');
   const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
 
   // States for Credentials Mode
-  const [isCredentialMode, setIsCredentialMode] = useState(false);
-  const [password, setPassword] = useState('');
 
   const fetchUsers = async () => {
     setIsLoading(true);
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('joined_date', { ascending: false });
 
     if (error) {
       console.error('Error fetching users:', error);
     } else {
-      setUsers(data as UserProfile[]);
+      setUsers(data.map(p => ({ ...p, name: p.full_name || p.username || 'Member', location: p.location || '',
+        image: p.avatar_url, joinedDate: p.joined_date, isPremium: p.is_premium, isVerified: p.is_verified,
+        phoneNumber: p.mobile, socialLink: p.social_link, secondaryPhoneNumber: p.secondary_mobile })));
     }
     setIsLoading(false);
   };
@@ -931,88 +930,22 @@ const UserManagementTab: React.FC = () => {
   const handleEdit = (user: UserProfile) => {
     setEditingUser({ ...user });
     setEditingInterests(user.interests ? user.interests.join(', ') : '');
-    setIsAdding(false);
-    setIsCredentialMode(!!user.username);
-    setPassword('');
-  };
 
-  const startAddUser = () => {
-    setEditingUser({
-      id: '',
-      name: '',
-      age: 18,
-      location: 'Rajshahi',
-      distance: '0 km',
-      bio: 'New User',
-      image: 'https://i.pravatar.cc/150?u=new_user',
-      email: '',
-      phoneNumber: '',
-      status: 'active',
-      isPremium: false,
-      isVerified: false,
-      interests: [],
-      gender: 'Male',
-      religion: 'Islam',
-      secondaryPhoneNumber: '',
-      socialLink: ''
-    });
-    setEditingInterests('');
-    setIsAdding(true);
-    setIsCredentialMode(false);
-    setPassword('');
-  };
 
-  const startAddUserWithCreds = () => {
-    setEditingUser({
-      id: '',
-      name: '',
-      username: '',
-      age: 18,
-      location: 'Rajshahi',
-      distance: '0 km',
-      bio: 'New User',
-      image: 'https://i.pravatar.cc/150?u=new_user',
-      email: '',
-      phoneNumber: '',
-      status: 'active',
-      isPremium: false,
-      isVerified: false,
-      interests: [],
-      gender: 'Male',
-      religion: 'Islam',
-      secondaryPhoneNumber: '',
-      socialLink: ''
-    });
-    setEditingInterests('');
-    setIsAdding(true);
-    setIsCredentialMode(true);
-    setPassword('');
+
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingUser) {
       const interests = editingInterests.split(',').map(s => s.trim()).filter(s => s);
-      const userData = {
-        ...editingUser,
-        interests,
-        updated_at: new Date().toISOString()
-      };
-
-      let error;
-      if (isAdding) {
-        // For new users, we might want to use supabase.auth.signUp if we want them to have login access
-        // But for simplicity in admin panel, we just insert into profiles
-        delete (userData as any).id; // Let DB generate UUID
-        const { error: insertError } = await supabase.from('profiles').insert([userData]);
-        error = insertError;
-      } else {
-        const { error: updateError } = await supabase
-          .from('profiles')
-          .update(userData)
-          .eq('id', editingUser.id);
-        error = updateError;
-      }
+      const { error } = await supabase.from('profiles').update({
+        full_name: editingUser.name, username: editingUser.username, age: editingUser.age,
+        bio: editingUser.bio, gender: editingUser.gender, interests, education: editingUser.education,
+        location: editingUser.location, avatar_url: editingUser.image, religion: editingUser.religion,
+        is_premium: editingUser.isPremium, is_verified: editingUser.isVerified, status: editingUser.status,
+        mobile: editingUser.phoneNumber, secondary_mobile: editingUser.secondaryPhoneNumber, social_link: editingUser.socialLink
+      }).eq('id', editingUser.id);
 
       if (error) {
         console.error('Error saving user:', error);
@@ -1020,7 +953,7 @@ const UserManagementTab: React.FC = () => {
       } else {
         fetchUsers();
         setEditingUser(null);
-        setIsAdding(false);
+
       }
     }
   };
@@ -1043,7 +976,7 @@ const UserManagementTab: React.FC = () => {
 
   const handleDelete = async (userId: string) => {
     if (window.confirm('Are you sure you want to delete this user completely? This cannot be undone.')) {
-      const { error } = await supabase.from('profiles').delete().eq('id', userId);
+      const { error } = await supabase.rpc('delete_account_as_admin', { target: userId });
       if (error) {
         console.error('Error deleting user:', error);
       } else {
@@ -1143,20 +1076,6 @@ const UserManagementTab: React.FC = () => {
           <button onClick={handleExportCSV} className="bg-gray-100 hover:bg-gray-200 dark:bg-gray-800 dark:hover:bg-gray-700 text-gray-600 dark:text-gray-300 p-2 rounded-lg transition-colors" title="Export CSV">
             <span className="material-icons-round">download</span>
           </button>
-          <button
-            onClick={startAddUser}
-            className="bg-primary hover:bg-primary-dark text-white p-2 rounded-lg shadow-lg flex items-center justify-center transition-colors"
-            title="Add New User"
-          >
-            <span className="material-icons-round">add</span>
-          </button>
-          <button
-            onClick={startAddUserWithCreds}
-            className="bg-secondary hover:bg-secondary/90 text-white p-2 rounded-lg shadow-lg flex items-center justify-center transition-colors"
-            title="Add User with Username & Password"
-          >
-            <span className="material-icons-round">person_add</span>
-          </button>
         </div>
       </div>
 
@@ -1236,7 +1155,7 @@ const UserManagementTab: React.FC = () => {
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in">
           <div className="bg-white dark:bg-surface-dark w-full max-w-lg rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-5 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-              <h3 className="font-bold text-lg text-gray-800 dark:text-white">{isAdding ? 'Add New User' : 'Edit User'}</h3>
+              <h3 className="font-bold text-lg text-gray-800 dark:text-white">Edit User</h3>
               <button onClick={() => setEditingUser(null)} className="text-gray-400 hover:text-red-500">
                 <span className="material-icons-round">close</span>
               </button>
@@ -1263,40 +1182,15 @@ const UserManagementTab: React.FC = () => {
                     />
                   </div>
 
-                  {isCredentialMode && (
-                    <>
                       <div>
                         <label className="block text-xs font-medium text-gray-500 mb-1">Username</label>
                         <input
-                          type="text" required
+                          type="text"
                           value={editingUser.username || ''}
                           onChange={e => setEditingUser({ ...editingUser, username: e.target.value })}
                           className="w-full text-sm rounded-lg border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-primary focus:border-primary text-gray-800 dark:text-gray-200"
                         />
                       </div>
-                      <div>
-                        <label className="block text-xs font-medium text-gray-500 mb-1">{isAdding ? 'Password' : 'Reset Password'}</label>
-                        <input
-                          type="password"
-                          required={isAdding}
-                          value={password}
-                          onChange={e => setPassword(e.target.value)}
-                          className="w-full text-sm rounded-lg border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-primary focus:border-primary text-gray-800 dark:text-gray-200"
-                          placeholder={isAdding ? "Enter password" : "Leave blank to keep"}
-                        />
-                      </div>
-                    </>
-                  )}
-
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 mb-1">Email</label>
-                    <input
-                      type="email" required={!isCredentialMode}
-                      value={editingUser.email || ''}
-                      onChange={e => setEditingUser({ ...editingUser, email: e.target.value })}
-                      className="w-full text-sm rounded-lg border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-primary focus:border-primary text-gray-800 dark:text-gray-200"
-                    />
-                  </div>
                   <div>
                     <label className="block text-xs font-medium text-gray-500 mb-1">Phone Number</label>
                     <input
@@ -1435,7 +1329,7 @@ const UserManagementTab: React.FC = () => {
                 type="submit"
                 className="px-6 py-2 text-sm font-bold text-white bg-primary rounded-lg hover:bg-primary-dark shadow-lg shadow-primary/30"
               >
-                {isAdding ? 'Create User' : 'Save Changes'}
+                Save Changes
               </button>
             </div>
           </div>
@@ -2614,12 +2508,14 @@ const PremiumManagementTab: React.FC = () => {
     const { data, error } = await supabase
       .from('profiles')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('joined_date', { ascending: false });
 
     if (error) {
       console.error('Error fetching users for premium:', error);
     } else {
-      setUsers(data as UserProfile[]);
+      setUsers(data.map(p => ({ ...p, name: p.full_name || p.username || 'Member', location: p.location || '',
+        image: p.avatar_url, joinedDate: p.joined_date, isPremium: p.is_premium, isVerified: p.is_verified,
+        phoneNumber: p.mobile, socialLink: p.social_link, secondaryPhoneNumber: p.secondary_mobile })));
     }
     setIsLoading(false);
   };
@@ -3317,7 +3213,7 @@ const SystemLogsTab: React.FC = () => {
 
 // --- Main Dashboard Component ---
 
-const AdminDashboard: React.FC = () => {
+const AdminDashboard: React.FC<{ role: "admin" | "moderator" }> = ({ role }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'analytics' | 'users' | 'moderators' | 'settings' | 'customization' | 'premium' | 'logs' | 'accessibility' | 'reports' | 'moderation' | 'events' | 'support'>('overview');
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [isNotifLoading, setIsNotifLoading] = useState(true);
@@ -3367,8 +3263,6 @@ const AdminDashboard: React.FC = () => {
   const location = useLocation();
   const { accessibility, isDark, toggleTheme } = useSiteConfig();
 
-  // Determine User Role (Default to 'admin' if not specified)
-  const role = location.state?.role || 'admin';
 
   // Define Menu Items with Role Access
   const menuItems = [
@@ -3457,7 +3351,7 @@ const AdminDashboard: React.FC = () => {
               {isDark ? 'Light Mode' : 'Dark Mode'}
             </button>
             <button
-              onClick={() => navigate('/admin-login')}
+              onClick={async () => { await supabase.auth.signOut(); navigate('/admin-login'); }}
               className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-red-500 hover:bg-red-50 dark:hover:bg-red-900/10 transition-colors"
             >
               <span className="material-icons-round">logout</span> Logout

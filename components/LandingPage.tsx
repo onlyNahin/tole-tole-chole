@@ -19,13 +19,13 @@ const LandingPage: React.FC = () => {
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSupportSubmit = (e: React.FormEvent) => {
+  const handleSupportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
     
     // Simulate delay
-    setTimeout(() => {
-        addTicket({
+    try {
+        await addTicket({
             name: supportForm.name,
             email: supportForm.email,
             username: supportForm.username || undefined,
@@ -36,7 +36,7 @@ const LandingPage: React.FC = () => {
         setIsSupportOpen(false);
         setSupportForm({ name: '', email: '', username: '', issue: '', suggestion: '' });
         alert('আপনার টিকিট সফলভাবে জমা দেওয়া হয়েছে!');
-    }, 1500);
+    } catch (err) { alert(err instanceof Error ? err.message : 'Submission failed.'); setIsSubmitting(false); }
   };
 
   return (

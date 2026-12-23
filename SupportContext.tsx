@@ -44,14 +44,14 @@ export const SupportProvider: React.FC<{ children: React.ReactNode }> = ({ child
   }, []);
 
   const addTicket = async (ticketData: Omit<SupportTicket, 'id' | 'status' | 'priority' | 'date'>) => {
-    const id = `#T-${Math.floor(1000 + Math.random() * 9000)}`;
+    const id = crypto.randomUUID();
     const { error } = await supabase.from('support_tickets').insert([{
       ...ticketData,
       id,
       status: 'Open',
       priority: 'Medium'
     }]);
-    if (error) console.error('Error adding ticket:', error);
+    if (error) throw new Error(error.message);
     fetchTickets();
   };
 

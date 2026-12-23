@@ -1,23 +1,11 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { MOCK_MESSAGES, MOCK_CHATS, PROFILES } from '../constants';
+import { useMembers } from '../services/useMembers';
+import { supabase } from '../services/supabaseClient';
 import { Message, UserProfile } from '../types';
-import { encryptionService } from '../services/EncryptionService';
 import { useReports } from '../ReportContext';
 
-const RANDOM_RESPONSES = [
-  "তাই নাকি? 😮",
-  "হাহা, ঠিক বলেছেন! 😂",
-  "তারপর কি হলো?",
-  "আমিও তাই ভাবছিলাম। 🤔",
-  "এখন কোথায় আপনি?",
-  "বাহ, দারুণ তো! 👍",
-  "আজকে আবহাওয়াটা জাস্ট ওয়াও তাই না? 🌧️",
-  "আচ্ছা, পরে কথা বলি? একটু ব্যস্ত। 👋",
-  "হুম... বুঝতে পেরেছি।",
-  "কি করছেন এখন?"
-];
 
 const ChatView: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -25,7 +13,30 @@ const ChatView: React.FC = () => {
   const { addReport } = useReports();
   const [messages, setMessages] = useState<Message[]>([]);
   const [inputText, setInputText] = useState('');
-  const [isSessionReady, setIsSessionReady] = useState(false);
+  const { profiles, connections, peerId, user, loading, error } = useMembers();
+  const chatUser = profiles.find(p => p.id === id);
+  const link = connections.find(c => peerId(c) === id && c.status === 'accepted');
+  const displayProfile = chatUser;
+  const [revision, setRevision] = useState(0);
+  const [messageError, setMessageError] = useState('');
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    if (!link) return;
+    let active = true;
+    async function load() {
+      const result = await supabase.from('messages').select('id,sender_id,content,created_at')
+        .eq('connection_id', link!.id).order('created_at', { ascending: false }).limit(200);
+      if (!active) return;
+      setMessageError(result.error?.message || '');
+      setMessages((result.data || []).reverse().map(m => ({
+        id: m.id, text: m.content, sender: m.sender_id === user?.id ? 'me' : 'them',
+        timestamp: new Date(m.created_at).toLocaleTimeString()
+      })));
+    }
+    void load();
+    const timer = setInterval(load, 4000);
+    return () => { active = false; clearInterval(timer); };
+  }, [link?.id, user?.id, revision]);
   
   // Menu & Modal States
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -37,51 +48,6 @@ const ChatView: React.FC = () => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-
-  // Find basic user details from chat or profiles
-  const chatUser = MOCK_CHATS.find(c => c.user.id === id)?.user || 
-                   PROFILES.find(p => p.id === id) || 
-                   { name: 'Unknown User', image: 'https://i.pravatar.cc/150', isOnline: false, lastActive: 'Offline' };
-
-  // Construct full profile for the modal
-  const fullProfile = PROFILES.find(p => p.id === id);
-  // Fallback profile if user is not in PROFILES list but exists in MOCK_CHATS
-  const displayProfile: UserProfile = fullProfile || {
-      id: id || 'unknown',
-      name: chatUser.name,
-      image: chatUser.image,
-      isOnline: chatUser.isOnline,
-      lastActive: chatUser.lastActive,
-      // Defaults for missing fields
-      age: 24, 
-      location: 'Rajshahi', 
-      distance: '2 km', 
-      bio: 'Hey there! I am using Tole Tole Chole.', 
-      interests: ['Music', 'Travel', 'Movies', 'Food'],
-      username: chatUser.name.toLowerCase().replace(/\s/g, ''),
-      religion: 'Islam',
-      education: 'Rajshahi College'
-  };
-
-  // --- E2EE Session Setup ---
-  useEffect(() => {
-    const setupSecureSession = async () => {
-      if (!id) return;
-      
-      // 1. Initialize my identity
-      await encryptionService.init();
-      
-      // 2. Handshake with the target user
-      await encryptionService.establishSession(id);
-      
-      setIsSessionReady(true);
-      
-      // Load initial messages
-      setMessages(MOCK_MESSAGES);
-    };
-
-    setupSecureSession();
-  }, [id]);
 
   // Handle click outside to close menu
   useEffect(() => {
@@ -103,81 +69,40 @@ const ChatView: React.FC = () => {
   }, [messages]);
 
   // --- Actions ---
-  const handleReportSubmit = () => {
+  const handleReportSubmit = async () => {
     if (!reportReason) return;
     setIsSubmitting(true);
     // Simulate API call
-    setTimeout(() => {
+    try {
         // Submit report to global context
-        addReport(chatUser.name, chatUser.image, reportReason);
+        await addReport(chatUser.name, chatUser.image, reportReason);
 
         setIsSubmitting(false);
         setShowReportModal(false);
         setReportReason('');
         setIsMenuOpen(false);
         alert('রিপোর্ট জমা দেওয়া হয়েছে। আমরা শীঘ্রই ব্যবস্থা নিব।');
-    }, 1500);
+    } catch (err) { alert(err instanceof Error ? err.message : 'Submission failed.'); setIsSubmitting(false); }
   };
 
-  const handleBlockConfirm = () => {
+  const handleBlockConfirm = async () => {
     setIsSubmitting(true);
-    setTimeout(() => {
-        setIsSubmitting(false);
-        setShowBlockModal(false);
-        setIsMenuOpen(false);
-        navigate('/app/chat'); // Redirect to inbox
-        alert(`${chatUser.name}-কে ব্লক করা হয়েছে।`);
-    }, 1000);
+    const { error } = await supabase.from('user_blocks').insert({ blocker: user?.id, blocked: id });
+    setIsSubmitting(false);
+    if (error) return alert(error.message);
+    navigate('/app/chat', { replace: true });
   };
 
-  // --- Sending Logic ---
   const handleSend = async () => {
-    if (inputText.trim() && id) {
-      // 1. Encrypt Message
-      const encrypted = await encryptionService.encrypt(id, inputText);
-
-      const newMessage: Message = {
-        id: Date.now().toString(),
-        text: inputText, // Local optimistic update (store plaintext for self)
-        sender: 'me',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        isSeen: false, // Default
-        status: 'sent', // Initial status
-        isEncrypted: true,
-        encryptedContent: encrypted.ciphertext,
-        iv: encrypted.iv
-      };
-
-      setMessages(prev => [...prev, newMessage]);
-      setInputText('');
-
-      // Simulate Delivery Status (Sent -> Delivered -> Seen)
-      setTimeout(() => {
-          setMessages(prev => prev.map(m => m.id === newMessage.id ? { ...m, status: 'delivered' } : m));
-      }, 1000);
-
-      setTimeout(() => {
-          setMessages(prev => prev.map(m => m.id === newMessage.id ? { ...m, status: 'seen', isSeen: true } : m));
-      }, 2500);
-
-      // --- SIMULATION: Trigger an encrypted reply ---
-      setTimeout(async () => {
-        // Pick a random natural response instead of echoing
-        const replyText = RANDOM_RESPONSES[Math.floor(Math.random() * RANDOM_RESPONSES.length)];
-        const replyEncrypted = await encryptionService.simulateReply(id, replyText);
-        
-        const replyMsg: Message = {
-            id: (Date.now() + 1).toString(),
-            sender: 'them',
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            isEncrypted: true,
-            encryptedContent: replyEncrypted.ciphertext,
-            iv: replyEncrypted.iv
-        };
-        
-        setMessages(prev => [...prev, replyMsg]);
-      }, 3500); // Slightly delayed to allow 'seen' status to settle
-    }
+    if (!link || sending || !inputText.trim()) return;
+    setSending(true);
+    const { error } = await supabase.from('messages').insert({
+      connection_id: link.id, sender_id: user?.id, content: inputText.trim()
+    });
+    setSending(false);
+    if (error) return alert(error.message);
+    setInputText('');
+    setRevision(r => r + 1);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -186,21 +111,6 @@ const ChatView: React.FC = () => {
 
   // --- Message Bubble with Decryption ---
   const MessageBubble: React.FC<{ msg: Message }> = ({ msg }) => {
-    const [content, setContent] = useState<string>(msg.text || '');
-    const [isDecrypted, setIsDecrypted] = useState(false);
-
-    useEffect(() => {
-        // Automatically decrypt if message is from 'them' and encrypted
-        const processMessage = async () => {
-            if (msg.sender === 'them' && msg.isEncrypted && msg.encryptedContent && msg.iv && id) {
-                const plain = await encryptionService.decrypt(id, msg.encryptedContent, msg.iv);
-                setContent(plain);
-                setIsDecrypted(true);
-            }
-        };
-        processMessage();
-    }, [msg, id]);
-
     return (
         <div className={`flex gap-2 items-end ${msg.sender === 'me' ? 'justify-end' : ''} group`}>
             {msg.sender === 'them' && (
@@ -214,26 +124,7 @@ const ChatView: React.FC = () => {
                     ? 'bg-primary text-white rounded-br-sm border-primary' 
                     : 'bg-white dark:bg-surface-dark text-gray-800 dark:text-gray-200 rounded-bl-sm border-gray-100 dark:border-gray-700'
                 }`}>
-                    {msg.isEncrypted && msg.sender === 'them' && !isDecrypted ? (
-                        <div className="flex items-center gap-2 text-gray-400">
-                            <span className="material-icons-round text-sm animate-spin">sync</span>
-                            <span className="text-xs">Decrypting...</span>
-                        </div>
-                    ) : (
-                        content
-                    )}
-
-                    {/* Encryption Lock Icon */}
-                    {msg.isEncrypted && (
-                        <div 
-                            className={`absolute -bottom-1.5 ${msg.sender === 'me' ? '-left-1.5' : '-right-1.5'} w-5 h-5 rounded-full flex items-center justify-center shadow-sm z-10 ${
-                                msg.sender === 'me' ? 'bg-white text-primary' : 'bg-primary text-white'
-                            }`} 
-                            title="Signal Protocol Encrypted"
-                        >
-                            <span className="material-icons-round text-[10px]">lock</span>
-                        </div>
-                    )}
+                    {msg.text}
                 </div>
 
                 {/* Meta */}
@@ -258,6 +149,7 @@ const ChatView: React.FC = () => {
   };
 
   // Determine Activity Status text
+  if (loading || error || !chatUser || !link) return <p role="status">{error || (loading ? 'Loading conversation...' : 'Conversation unavailable.')}</p>;
   const activityStatus = chatUser.isOnline ? 'Active now' : (chatUser.lastActive || 'Offline');
 
   return (
@@ -373,65 +265,6 @@ const ChatView: React.FC = () => {
 
                 {/* Content */}
                 <div className="p-6 overflow-y-auto">
-                    {/* Stats Row */}
-                    <div className="flex justify-between items-center mb-6 px-4">
-                        <div className="text-center">
-                            <span className="block text-xl font-bold text-gray-800 dark:text-white">{Math.floor(Math.random() * 50) + 10}</span>
-                            <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Matches</span>
-                        </div>
-                        <div className="w-px h-8 bg-gray-200 dark:bg-gray-700"></div>
-                        <div className="text-center">
-                            <span className="block text-xl font-bold text-primary">{Math.floor(Math.random() * 500) + 50}</span>
-                            <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Likes</span>
-                        </div>
-                        <div className="w-px h-8 bg-gray-200 dark:bg-gray-700"></div>
-                        <div className="text-center">
-                            <span className="block text-xl font-bold text-gray-800 dark:text-white">{displayProfile.age}</span>
-                            <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Years</span>
-                        </div>
-                    </div>
-
-                    <div className="bg-gray-50 dark:bg-gray-800/50 rounded-2xl p-4 mb-6 border border-gray-100 dark:border-gray-700">
-                        <div className="grid grid-cols-2 gap-y-4 gap-x-2">
-                            <div className="flex flex-col">
-                                <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider mb-1">Username</span>
-                                <span className="text-sm font-bold text-gray-800 dark:text-white">@{displayProfile.username}</span>
-                            </div>
-                            <div className="flex flex-col">
-                                <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider mb-1">Religion</span>
-                                <span className="text-sm font-bold text-gray-800 dark:text-white">{displayProfile.religion}</span>
-                            </div>
-                            {displayProfile.education && (
-                                <div className="col-span-2 flex flex-col pt-2 border-t border-gray-200 dark:border-gray-700">
-                                    <span className="text-[10px] text-gray-400 uppercase font-bold tracking-wider mb-1">Education</span>
-                                    <span className="text-sm font-bold text-gray-800 dark:text-white flex items-center gap-1">
-                                        <span className="material-icons-round text-sm">school</span> {displayProfile.education}
-                                    </span>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="mb-6">
-                        <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">About</h3>
-                        <p className="text-gray-700 dark:text-gray-300 leading-relaxed font-medium">
-                            {displayProfile.bio}
-                        </p>
-                    </div>
-
-                    {displayProfile.interests && displayProfile.interests.length > 0 && (
-                        <div className="mb-6">
-                            <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Interests</h3>
-                            <div className="flex flex-wrap gap-2">
-                                {displayProfile.interests.map((tag, i) => (
-                                    <span key={i} className="px-3 py-1 bg-gray-100 dark:bg-gray-700 rounded-lg text-xs font-bold text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-600">
-                                        {tag}
-                                    </span>
-                                ))}
-                            </div>
-                        </div>
-                    )}
-
                     {/* Action Buttons */}
                     <div className="grid grid-cols-2 gap-3 mt-6 pt-4 border-t border-gray-100 dark:border-gray-700">
                         <button 
@@ -470,11 +303,7 @@ const ChatView: React.FC = () => {
             <div>
               <h2 className="text-lg font-display font-bold text-gray-800 dark:text-gray-100 flex items-center gap-1.5 cursor-pointer" onClick={() => setShowProfileModal(true)}>
                   {chatUser.name} 
-                  {isSessionReady && (
-                      <span className="bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 text-[10px] px-1.5 rounded font-sans font-bold flex items-center gap-0.5" title="Signal Protocol Session Active">
-                          <span className="material-icons-round text-[10px]">shield</span>
-                      </span>
-                  )}
+                  
               </h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 font-medium flex items-center gap-1.5">
                  {chatUser.isOnline && <span className="w-1.5 h-1.5 bg-green-500 rounded-full inline-block"></span>}
@@ -521,14 +350,7 @@ const ChatView: React.FC = () => {
         {/* Messages */}
         <div className="flex-1 overflow-y-auto p-4 space-y-6 bg-gray-50 dark:bg-black/20">
           
-          {/* Encryption Notice */}
-          <div className="flex justify-center my-4">
-            <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800/30 text-yellow-800 dark:text-yellow-400 text-xs px-4 py-2 rounded-xl text-center max-w-xs shadow-sm">
-                <span className="material-icons-round text-sm block mb-1">lock</span>
-                Messages to this chat and calls are now secured with end-to-end encryption.
-            </div>
-          </div>
-
+          {messageError && <p role="alert">{messageError}</p>}
           {messages.map((msg) => (
             <MessageBubble key={msg.id} msg={msg} />
           ))}
@@ -545,8 +367,8 @@ const ChatView: React.FC = () => {
                 type="text"
                 value={inputText}
                 onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={handleKeyDown}
-                disabled={!isSessionReady}
+                maxLength={4000} onKeyDown={handleKeyDown}
+                disabled={sending}
               />
               <button className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">
                   <span className="material-icons-round">sentiment_satisfied</span>
@@ -554,7 +376,7 @@ const ChatView: React.FC = () => {
             </div>
             <button 
               onClick={handleSend}
-              disabled={!isSessionReady || !inputText.trim()}
+              disabled={sending || !inputText.trim()}
               className="bg-primary hover:bg-primary-dark disabled:bg-gray-300 dark:disabled:bg-gray-700 text-white p-3 rounded-full shadow-lg hover:shadow-xl transition-all active:scale-95 flex items-center justify-center"
             >
               <span className="material-icons-round">send</span>

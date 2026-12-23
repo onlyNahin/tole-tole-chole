@@ -6,6 +6,7 @@ export interface UserProfile {
   age: number;
   location: string;
   distance: string;
+  shareCity?: boolean;
   bio: string;
   image: string;
   education?: string;

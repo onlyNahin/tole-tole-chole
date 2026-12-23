@@ -52,7 +52,7 @@ export const ReportProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       status: 'Pending',
       severity: 'medium'
     }]);
-    if (error) console.error('Error adding report:', error);
+    if (error) throw new Error(error.message);
     fetchReports();
   };
 

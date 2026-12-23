@@ -1,39 +1,22 @@
 
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { MOCK_CHATS, PROFILES, ADMIN_USERS } from '../constants';
+import { useMembers } from '../services/useMembers';
 import { UserProfile } from '../types';
 
 const InboxView: React.FC = () => {
   const [searchText, setSearchText] = useState('');
-  const [sentRequests, setSentRequests] = useState<string[]>([]);
-
-  // Filter existing chats (Matches) based on name
-  const filteredChats = MOCK_CHATS.filter(chat => 
-    chat.user.name.toLowerCase().includes(searchText.toLowerCase())
-  );
-
-  // Search Global Users (Simulated database search)
-  // We combine PROFILES and ADMIN_USERS to simulate a larger user base.
-  // CRITICAL: We must exclude users who are already in the chat list (already matched)
-  const potentialUsers = [...PROFILES, ...ADMIN_USERS];
-  
-  const globalSearchResults = searchText.length > 0 ? potentialUsers.filter(user => {
-    const matchesName = user.name.toLowerCase().includes(searchText.toLowerCase());
-    const matchesUsername = user.username && user.username.toLowerCase().includes(searchText.toLowerCase());
-    const isAlreadyMatched = MOCK_CHATS.some(chat => chat.user.id === user.id);
-    
-    return (matchesName || matchesUsername) && !isAlreadyMatched;
-  }) : [];
-
-  // Remove duplicates from global search (in case IDs overlap or mock data issues)
-  const uniqueGlobalResults = Array.from(new Map(globalSearchResults.map(item => [item.id, item])).values());
-
-  const handleConnect = (userId: string) => {
-    // Simulate sending a connection request
-    setSentRequests(prev => [...prev, userId]);
-    // In a real app, this would make an API call (e.g. POST /api/connect)
-  };
+  const { profiles, connections, peerId, connect, loading, error } = useMembers();
+  if (loading || error) return <p role="status">{error || 'Loading inbox...'}</p>;
+  const sentRequests = connections.map(peerId);
+  const matches = connections.filter(c => c.status === 'accepted').map(peerId);
+  const term = searchText.trim().toLowerCase();
+  const results = profiles.filter(p => p.name.toLowerCase().includes(term) || p.username?.includes(term));
+  const filteredChats = results.filter(p => matches.includes(p.id)).map(user => ({
+    id: user.id, user, lastMessage: 'Open conversation', timestamp: '', unreadCount: 0
+  }));
+  const uniqueGlobalResults = term ? results.filter(p => !matches.includes(p.id)) : [];
+  const handleConnect = connect;
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-background-dark md:bg-white md:dark:bg-surface-dark">
@@ -66,17 +49,7 @@ const InboxView: React.FC = () => {
             <div className="px-4 py-2">
             <h2 className="text-xs font-bold text-primary uppercase tracking-wider mb-3">New Matches</h2>
             <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
-                {/* Likes Card (Premium teaser) */}
-                <div className="flex flex-col items-center gap-1 min-w-[70px] cursor-pointer group">
-                <div className="w-16 h-16 rounded-full bg-secondary/10 border-2 border-dashed border-secondary flex items-center justify-center relative overflow-hidden group-hover:bg-secondary/20 transition-colors">
-                    <div className="absolute inset-0 backdrop-blur-sm bg-white/30 z-10"></div>
-                    <span className="material-icons-round text-secondary z-20">favorite</span>
-                    <img src={PROFILES[0].image} className="absolute inset-0 object-cover opacity-50" alt="" />
-                </div>
-                <span className="text-[10px] font-bold text-secondary">Likes (12)</span>
-                </div>
-
-                {PROFILES.map(profile => (
+                {profiles.filter(p => matches.includes(p.id)).map(profile => (
                 <Link key={profile.id} to={`/app/chat/${profile.id}`} className="flex flex-col items-center gap-1 min-w-[70px] group">
                     <div className="relative w-16 h-16 transition-transform group-hover:scale-105">
                     <img src={profile.image} className="w-full h-full rounded-full object-cover border-2 border-white dark:border-surface-dark shadow-sm" alt={profile.name} />

@@ -1,6 +1,6 @@
 
 import React from 'react';
-import { HashRouter, Routes, Route, useLocation, Link } from 'react-router-dom';
+import { HashRouter, Routes, Route, useLocation, Navigate, Link } from 'react-router-dom';
 import LandingPage from './components/LandingPage';
 import SwipeView from './components/SwipeView';
 import ChatView from './components/ChatView';
@@ -19,7 +19,8 @@ import LocationView from './components/LocationView';
 import ConnectionsView from './components/ConnectionsView';
 import EventsPage from './components/EventsPage'; 
 import { SiteConfigProvider, useSiteConfig } from './SiteConfigContext';
-import { AuthProvider } from './AuthContext';
+import { supabase } from './services/supabaseClient';
+import { AuthProvider, useAuth } from './AuthContext';
 import { ReportProvider } from './ReportContext';
 import { EventProvider } from './EventContext';
 import { ModerationProvider } from './ModerationContext';
@@ -165,7 +166,27 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   );
 };
 
+function Conversation() {
+  const location = useLocation();
+  return <ChatView key={location.pathname}/>;
+}
+
+function StaffDashboard({ userId }: { userId: string }) {
+  const [role, setRole] = React.useState<string | null>();
+  React.useEffect(() => {
+    let active = true;
+    supabase.from('admin_users').select('role').eq('user_id', userId).maybeSingle()
+      .then(({ data }) => { if (active) setRole(data?.role ?? null); });
+    return () => { active = false; };
+  }, [userId]);
+  if (role === undefined) return <p role="status">Checking staff access...</p>;
+  return role === 'admin' || role === 'moderator'
+    ? <AdminDashboard role={role} /> : <Navigate to="/admin-login" replace />;
+}
+
 const AppRoutes: React.FC = () => {
+  const { user, isLoading } = useAuth();
+  const loading = <p role="status">Loading account...</p>;
   return (
     <Routes>
       <Route path="/" element={<LandingPage />} />
@@ -185,14 +206,14 @@ const AppRoutes: React.FC = () => {
 
       {/* Dating App Routes - Nested */}
       <Route path="/app/*" element={
-        <AppLayout>
+        isLoading ? loading : !user ? <Navigate to="/login" replace /> : <AppLayout key={user.id}>
            <Routes>
              <Route path="" element={<SwipeView />} />
              <Route path="map" element={<LocationView />} />
              <Route path="events" element={<EventsPage />} />
              <Route path="connections" element={<ConnectionsView />} />
              <Route path="chat" element={<InboxView />} />
-             <Route path="chat/:id" element={<ChatView />} />
+             <Route path="chat/:id" element={<Conversation />} />
              <Route path="profile" element={<ProfileView />} />
              <Route path="premium" element={<PremiumPage />} />
            </Routes>
@@ -200,29 +221,28 @@ const AppRoutes: React.FC = () => {
       } />
 
       {/* Admin Routes */}
-      <Route path="/admin" element={<AdminDashboard />} />
+      <Route path="/admin" element={isLoading ? loading : user ? <React.Fragment key={user.id}><StaffDashboard userId={user.id}/></React.Fragment> : <Navigate to="/admin-login" replace />} />
     </Routes>
   );
 };
 
-const App: React.FC = () => {
+const SessionRoutes: React.FC = () => {
+  const { user } = useAuth();
   return (
-    <SiteConfigProvider>
-      <AuthProvider>
+    <React.Fragment key={user?.id ?? "signed-out"}>
         <ReportProvider>
           <EventProvider>
             <ModerationProvider>
               <SupportProvider>
-                <HashRouter>
-                  <AppRoutes />
-                </HashRouter>
+                <AppRoutes />
               </SupportProvider>
             </ModerationProvider>
           </EventProvider>
         </ReportProvider>
-      </AuthProvider>
-    </SiteConfigProvider>
+    </React.Fragment>
   );
 };
 
-export default App;
+export default function App() {
+  return <SiteConfigProvider><HashRouter><AuthProvider><SessionRoutes /></AuthProvider></HashRouter></SiteConfigProvider>;
+}

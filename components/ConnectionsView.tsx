@@ -1,7 +1,8 @@
 
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { MOCK_CONNECTION_REQUESTS, MOCK_FRIENDS_LIST } from '../constants';
+import { useMembers } from '../services/useMembers';
+import { supabase } from '../services/supabaseClient';
 import { UserProfile } from '../types';
 
 const ConnectionsView: React.FC = () => {
@@ -9,78 +10,32 @@ const ConnectionsView: React.FC = () => {
   const [searchText, setSearchText] = useState('');
   const [activeTab, setActiveTab] = useState<'all' | 'requests'>('all');
   
-  // State for requests and friends
-  const [requests, setRequests] = useState(MOCK_CONNECTION_REQUESTS);
-  const [friends, setFriends] = useState<UserProfile[]>(MOCK_FRIENDS_LIST);
+  const { profiles, connections, user, peerId, refresh, error, loading } = useMembers();
+  const peers = connections.flatMap(c => {
+    const member = profiles.find(p => p.id === peerId(c));
+    return member ? [{ ...c, user: member, timestamp: new Date(c.created_at).toLocaleDateString() }] : [];
+  });
+  const requests = peers.filter(c => c.status === 'pending' && c.user_2 === user?.id);
+  const friends = peers.filter(c => c.status === 'accepted').map(c => c.user);
   const [selectedProfile, setSelectedProfile] = useState<UserProfile | null>(null);
-
-  // Handlers
-  const handleAccept = (req: any) => {
-    // Move from requests to friends
-    const newFriend: UserProfile = {
-        id: req.user.id,
-        name: req.user.name,
-        username: req.user.username,
-        image: req.user.image,
-        location: req.user.location,
-        age: req.user.age,
-        isOnline: true,
-        distance: '0 km',
-        bio: 'New Friend',
-        religion: 'Islam', // Default for new friends from mock
-        interests: ['Music', 'Travel'] // Default interests
-    };
-    setFriends(prev => [newFriend, ...prev]);
-    setRequests(prev => prev.filter(r => r.id !== req.id));
-    if (selectedProfile) setSelectedProfile(null); // Close modal if open
+  const handleAccept = async (req: { id: string }) => {
+    const { error } = await supabase.from('connections').update({ status: 'accepted' }).eq('id', req.id).select('id').single();
+    if (error) return alert(error.message);
+    setSelectedProfile(null); refresh();
   };
-
-  const handleDecline = (id: string) => {
-    setRequests(prev => prev.filter(r => r.id !== id));
-    if (selectedProfile) setSelectedProfile(null); // Close modal if open
+  const handleDecline = async (id: string) => {
+    const { error } = await supabase.from('connections').delete().eq('id', id).select('id').single();
+    if (error) return alert(error.message);
+    setSelectedProfile(null); refresh();
   };
-
   const handleUnfriend = (e: React.MouseEvent | null, id: string, name: string) => {
-    if (e) {
-        e.preventDefault();
-        e.stopPropagation();
-    }
-    if(window.confirm(`আপনি কি নিশ্চিত যে আপনি ${name}-কে আনফ্রেন্ড করতে চান?`)) {
-        setFriends(prev => prev.filter(f => f.id !== id));
-        if (selectedProfile) setSelectedProfile(null); // Close modal if open
-    }
+    e?.stopPropagation();
+    const link = peers.find(c => c.user.id === id);
+    if (link && confirm('Remove connection with ' + name + '?')) void handleDecline(link.id);
   };
-
-  const handleViewRequestProfile = (req: any) => {
-      // Create a fuller profile for the view, mocking missing data for requests
-      const profile: UserProfile = {
-          id: req.user.id,
-          name: req.user.name,
-          username: req.user.username || req.user.name.toLowerCase().replace(/\s/g, ''),
-          image: req.user.image,
-          location: req.user.location,
-          age: req.user.age,
-          distance: '2 km', 
-          bio: 'Hey, I sent you a connection request! Looking forward to chatting.', 
-          isOnline: false,
-          interests: ['Music', 'Travel', 'Adda'], // Mock interests
-          education: 'Rajshahi University', // Mock education
-          religion: 'Islam' // Mock religion
-      };
-      setSelectedProfile(profile);
-  };
-
-  const handleViewFriendProfile = (friend: UserProfile) => {
-      // Ensure friend profile has necessary fields for display
-      const profile: UserProfile = {
-          ...friend,
-          username: friend.username || friend.name.toLowerCase().replace(/\s/g, ''),
-          interests: friend.interests && friend.interests.length > 0 ? friend.interests : ['Music', 'Travel', 'Adda', 'Food'], // Fallback interests
-          education: friend.education || 'Rajshahi University', // Fallback
-          religion: friend.religion || 'Islam' // Fallback
-      };
-      setSelectedProfile(profile);
-  };
+  const handleViewRequestProfile = (req: { user: UserProfile }) => setSelectedProfile(req.user);
+  const handleViewFriendProfile = setSelectedProfile;
+  if (error || loading) return <p role="status">{error || 'Loading connections...'}</p>;
 
   // Filter Friends
   const filteredFriends = friends.filter(friend => 
@@ -92,13 +47,6 @@ const ConnectionsView: React.FC = () => {
   const isFriend = selectedProfile && friends.some(f => f.id === selectedProfile.id);
   const associatedRequest = selectedProfile && requests.find(r => r.user.id === selectedProfile.id);
 
-  // Helper to get random stats for display
-  const getRandomStats = () => ({
-      likes: Math.floor(Math.random() * 500) + 50,
-      matches: Math.floor(Math.random() * 50) + 10
-  });
-
-  const stats = selectedProfile ? getRandomStats() : { likes: 0, matches: 0 };
 
   return (
     <div className="flex flex-col h-full bg-white dark:bg-background-dark md:bg-white md:dark:bg-surface-dark relative">
@@ -142,24 +90,6 @@ const ConnectionsView: React.FC = () => {
                 {/* Content */}
                 <div className="p-6 overflow-y-auto">
                     
-                    {/* Stats Row */}
-                    <div className="flex justify-between items-center mb-6 px-4">
-                        <div className="text-center">
-                            <span className="block text-xl font-bold text-gray-800 dark:text-white">{stats.matches}</span>
-                            <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Matches</span>
-                        </div>
-                        <div className="w-px h-8 bg-gray-200 dark:bg-gray-700"></div>
-                        <div className="text-center">
-                            <span className="block text-xl font-bold text-primary">{stats.likes}</span>
-                            <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Likes</span>
-                        </div>
-                        <div className="w-px h-8 bg-gray-200 dark:bg-gray-700"></div>
-                        <div className="text-center">
-                            <span className="block text-xl font-bold text-gray-800 dark:text-white">{selectedProfile.age}</span>
-                            <span className="text-[10px] text-gray-400 uppercase tracking-wider font-bold">Years</span>
-                        </div>
-                    </div>
-
                     {/* Detailed Info Box */}
                     <div className="bg-gray-50 dark:bg-gray-800/50 rounded-2xl p-4 mb-6 border border-gray-100 dark:border-gray-700">
                         <div className="grid grid-cols-2 gap-y-4 gap-x-2">

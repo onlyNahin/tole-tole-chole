@@ -1,10 +1,12 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { PROFILES } from '../constants';
+import { supabase } from '../services/supabaseClient';
+import { useMembers } from '../services/useMembers';
 import { useSiteConfig } from '../SiteConfigContext';
 import { useReports } from '../ReportContext';
 
 const SwipeView: React.FC = () => {
+  const { profiles, connections, peerId, connect, error, loading, user, refresh } = useMembers();
   const { config } = useSiteConfig();
   const { addReport } = useReports();
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -38,17 +40,22 @@ const SwipeView: React.FC = () => {
         setShowDetails(prev => !prev);
         break;
     }
-  }, [direction, currentIndex, showReportModal]);
+  }, [direction, currentIndex, showReportModal, profiles, connections]);
 
   useEffect(() => {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
-  const handleSwipe = (dir: 'left' | 'right' | 'up') => {
-    if (direction || currentIndex >= PROFILES.length) return;
+  const handleSwipe = async (dir: 'left' | 'right' | 'up') => {
+    if (direction || currentIndex >= profiles.length) return;
 
     setDirection(dir);
+    const peer = profiles[currentIndex].id;
+    if (dir !== 'left' && !connections.some(c => peerId(c) === peer) && !await connect(peer)) {
+      setDirection(null);
+      return;
+    }
     
     // Add current index to history before moving
     setHistory(prev => [...prev, currentIndex]);
@@ -70,16 +77,16 @@ const SwipeView: React.FC = () => {
     setShowDetails(false);
   };
 
-  const currentProfile = PROFILES[currentIndex];
+  const currentProfile = profiles[currentIndex];
 
-  const handleReportSubmit = () => {
+  const handleReportSubmit = async () => {
     if (!reportReason || !currentProfile) return;
     setIsSubmitting(true);
     
     // Simulate API call delay
-    setTimeout(() => {
+    try {
         // Send report to global context
-        addReport(currentProfile.name, currentProfile.image, reportReason);
+        await addReport(currentProfile.name, currentProfile.image, reportReason);
 
         setIsSubmitting(false);
         setShowReportModal(false);
@@ -91,12 +98,13 @@ const SwipeView: React.FC = () => {
         
         // Automatically swipe left (reject) the reported profile
         handleSwipe('left');
-    }, 1500);
+    } catch (err) { alert(err instanceof Error ? err.message : 'Submission failed.'); setIsSubmitting(false); }
   };
 
-  const nextProfile = PROFILES[currentIndex + 1];
+  const nextProfile = profiles[currentIndex + 1];
 
   // Empty State
+  if (error || loading) return <p role="status">{error || "Loading profiles..."}</p>;
   if (!currentProfile) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center p-8 bg-white dark:bg-surface-dark/50 animate-fade-in">
@@ -251,7 +259,7 @@ const SwipeView: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2 text-gray-200 text-sm mb-2 font-medium drop-shadow-sm">
                         {currentProfile.isOnline && <span className="w-2.5 h-2.5 bg-green-500 rounded-full border border-white/50"></span>}
-                        {currentProfile.distance} away
+                        {currentProfile.location}
                     </div>
                   </div>
                 </div>
@@ -298,14 +306,20 @@ const SwipeView: React.FC = () => {
 
                         <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Interests</h3>
                         <div className="flex flex-wrap gap-2 mb-6">
-                            {config.interests.slice(0, 5).map((interest, i) => ( 
+                            {(currentProfile.interests || []).slice(0, 5).map((interest, i) => ( 
                                 <span key={i} className="px-3 py-1.5 bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 rounded-lg text-sm font-bold border border-gray-200 dark:border-gray-600">
                                     {interest}
                                 </span>
                             ))}
                         </div>
                         
-                        <button 
+                        <button className="w-full p-3" onClick={async () => {
+                            if (!confirm('Block this member?')) return;
+                            const { error } = await supabase.from('user_blocks').insert({ blocker: user?.id, blocked: currentProfile.id });
+                            if (error) return alert(error.message);
+                            setShowDetails(false); setHistory([]); refresh();
+                        }}>Block member</button>
+                        <button
                             onClick={() => setShowReportModal(true)}
                             className="w-full py-3 mt-2 text-red-500 font-bold text-sm bg-red-50 dark:bg-red-900/10 rounded-xl hover:bg-red-100 dark:hover:bg-red-900/20 transition-colors uppercase tracking-wide flex items-center justify-center gap-2"
                         >

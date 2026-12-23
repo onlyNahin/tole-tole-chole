@@ -1,7 +1,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { PROFILES } from '../constants';
+import { useMembers } from '../services/useMembers';
 import { UserProfile } from '../types';
 import { useSiteConfig } from '../SiteConfigContext';
 
@@ -9,6 +9,7 @@ import { useSiteConfig } from '../SiteConfigContext';
 declare const L: any;
 
 const LocationView: React.FC = () => {
+  const { profiles, loading, error } = useMembers();
   const navigate = useNavigate();
   const { isDark } = useSiteConfig();
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
@@ -39,56 +40,12 @@ const LocationView: React.FC = () => {
         mapInstanceRef.current = map;
     }
 
-    // Initialize Markers
-    PROFILES.forEach(profile => {
-        if (profile.coordinates) {
-            const { lat, lng } = profile.coordinates;
-            
-            // Custom HTML Icon for Profile Pic
-            const iconHtml = `
-                <div class="relative group cursor-pointer transition-transform hover:scale-110" style="width: 48px; height: 48px;">
-                    <div class="w-full h-full rounded-full p-0.5 bg-white dark:bg-gray-800 shadow-md border-2 border-primary overflow-hidden">
-                        <img src="${profile.image}" class="w-full h-full object-cover rounded-full" />
-                    </div>
-                    ${profile.isOnline ? '<div class="absolute bottom-0 right-0 w-3 h-3 bg-green-500 border-2 border-white rounded-full"></div>' : ''}
-                </div>
-            `;
-
-            const icon = L.divIcon({
-                className: 'custom-map-marker',
-                html: iconHtml,
-                iconSize: [48, 48],
-                iconAnchor: [24, 24]
-            });
-
-            const marker = L.marker([lat, lng], { icon: icon }).addTo(mapInstanceRef.current);
-            
-            marker.on('click', () => {
-                setSelectedUser(profile);
-                mapInstanceRef.current.setView([lat, lng], 15, { animate: true });
-            });
-        }
-    });
-
-    // Add "Me" Marker (Simulated Geolocation)
-    const meIcon = L.divIcon({
-        className: 'custom-map-marker',
-        html: `
-            <div class="flex flex-col items-center justify-center">
-                <div class="w-4 h-4 bg-blue-500 rounded-full border-2 border-white shadow-lg animate-pulse"></div>
-                <div class="w-16 h-16 bg-blue-500/10 rounded-full absolute animate-ping"></div>
-            </div>
-        `,
-        iconSize: [20, 20],
-        iconAnchor: [10, 10]
-    });
-    L.marker([24.3700, 88.6000], { icon: meIcon }).addTo(mapInstanceRef.current); // Slightly offset from center
-
     return () => {
-        // Cleanup logic if component unmounts - usually redundant for a persistent tab but good practice
-        // mapInstanceRef.current.remove(); // Careful with React StrictMode double mount
+      mapInstanceRef.current?.remove();
+      mapInstanceRef.current = null;
+      layerRef.current = null;
     };
-  }, []); // Run once on mount
+  }, []);
 
   // Handle Theme Changes for Tiles
   useEffect(() => {
@@ -149,7 +106,11 @@ const LocationView: React.FC = () => {
       {/* Leaflet Map Container */}
       <div id="map" ref={mapContainerRef} className="flex-1 w-full h-full z-0"></div>
 
-      {/* User Preview Card Overlay */}
+      <section className="absolute bottom-4 left-4 bg-white rounded-xl p-3 max-h-48 overflow-auto z-[450]">
+        <h2 className="font-bold">Sharing Rajshahi as their city</h2>
+        {error || (loading ? 'Loading...' : !profiles.some(p => p.location) && 'No members sharing yet.')}
+        {profiles.filter(p => p.location).map(p => <button className="block" key={p.id} onClick={() => setSelectedUser(p)}>{p.name}</button>)}
+      </section>
       {selectedUser && (
         <div className="absolute bottom-4 left-4 right-4 z-[500] animate-float-up">
            <div className="bg-white dark:bg-surface-dark rounded-2xl p-4 shadow-2xl border border-gray-100 dark:border-gray-700 flex items-center gap-4 relative max-w-md mx-auto">

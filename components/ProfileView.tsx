@@ -16,7 +16,7 @@ const ProfileView: React.FC = () => {
   const [distance, setDistance] = useState(15);
   const [ageRange, setAgeRange] = useState<[number, number]>([20, 30]);
   const [showActivityStatus, setShowActivityStatus] = useState(true);
-  const [showLocation, setShowLocation] = useState(true);
+  const [savingLocation, setSavingLocation] = useState(false);
 
   // App Settings Modal State
   const [activeModal, setActiveModal] = useState<'notifications' | 'language' | 'privacy' | 'support' | null>(null);
@@ -319,12 +319,12 @@ const ProfileView: React.FC = () => {
   };
 
   // 4. Application Settings Handlers
-  const handleSupportSubmit = (e: React.FormEvent) => {
+  const handleSupportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supportIssue.trim()) return;
     setIsSupportSubmitting(true);
-    setTimeout(() => {
-      addTicket({
+    try {
+      await addTicket({
         name: profile.name,
         email: profile.email,
         issue: supportIssue,
@@ -333,7 +333,7 @@ const ProfileView: React.FC = () => {
       setSupportIssue('');
       setActiveModal(null);
       alert('আপনার সমস্যাটি জমা দেওয়া হয়েছে। আমরা শীঘ্রই যোগাযোগ করবো।');
-    }, 1500);
+    } catch (err) { alert(err instanceof Error ? err.message : 'Submission failed.'); setIsSupportSubmitting(false); }
   };
 
   const interestList = config.interests || [];
@@ -930,13 +930,18 @@ const ProfileView: React.FC = () => {
               <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-gray-700 mt-2">
                 <div>
                   <span className="text-gray-700 dark:text-gray-200 font-medium block">Show Location</span>
-                  <span className="text-xs text-gray-400">Hide/Unhide distance to others</span>
+                  <span className="text-xs text-gray-400">List Rajshahi as my city for other members</span>
                 </div>
                 <label className="relative inline-flex items-center cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={showLocation}
-                    onChange={(e) => setShowLocation(e.target.checked)}
+                    disabled={savingLocation} checked={authProfile?.shareCity ?? false}
+                    onChange={async e => {
+                      setSavingLocation(true);
+                      const { error } = await updateProfile({ shareCity: e.target.checked });
+                      setSavingLocation(false);
+                      if (error) alert('Could not save location preference.');
+                    }}
                     className="sr-only peer"
                   />
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>

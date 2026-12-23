@@ -1,6 +1,6 @@
 
 import { UsernameCheckResponse } from '../types';
-import { TAKEN_USERNAMES } from '../constants';
+import { supabase } from './supabaseClient';
 
 // Regex Rules:
 // - ^[a-z]: Must start with a lowercase letter
@@ -43,13 +43,9 @@ export class UsernameService {
       };
     }
 
-    // 4. Simulate Network Latency
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    // 5. Check Availability (Mock Database)
-    const isTaken = TAKEN_USERNAMES.includes(sanitized);
-
-    if (isTaken) {
+    const { data, error } = await supabase.rpc('username_available', { name: sanitized });
+    if (error) return { isValid: true, isAvailable: false, error: 'Could not check username availability.' };
+    if (!data) {
       return {
         isValid: true,
         isAvailable: false,
@@ -88,7 +84,7 @@ export class UsernameService {
 
     // Ensure suggestions are available (recursive check against mock db in real scenario)
     // Here we just filter out explicitly taken ones from our constant list
-    return suggestions.filter(s => !TAKEN_USERNAMES.includes(s) && s.length <= 20);
+    return suggestions.filter(s => s.length <= 20);
   }
 }
 
