@@ -19,8 +19,20 @@ interface Overview {
   demographics: { name: string; value: number }[];
 }
 
-function useOverview() {
-  const [overview, setOverview] = useState<Overview | null>(null);
+interface Analytics extends Overview {
+  today: string;
+  revenue: { name: string; net: number; receipts: number }[];
+  visitors: number;
+  duration: number | null;
+  retention: number | null;
+  messages: number;
+  perSender: number | null;
+  matchRate: number | null;
+  matches: number;
+}
+
+function useOverview<T extends Overview = Overview>(rpc = 'staff_overview') {
+  const [overview, setOverview] = useState<T | null>(null);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const { reports } = useReports();
@@ -31,7 +43,7 @@ function useOverview() {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     async function refresh() {
-      const { data, error } = await supabase.rpc('staff_overview');
+      const { data, error } = await supabase.rpc(rpc);
       if (!active) return;
       setFailed(Boolean(error || !data));
       setOverview(error ? null : data);
@@ -42,7 +54,7 @@ function useOverview() {
       active = false;
       clearTimeout(timer);
     };
-  }, [reports, events, tickets, revision]);
+  }, [reports, events, tickets, revision, rpc]);
 
   const fallback = failed ? (
     <div role="alert" className="p-6 text-red-500">
@@ -50,18 +62,8 @@ function useOverview() {
       <button className="ml-3 underline" onClick={() => setRevision(n => n + 1)}>Retry</button>
     </div>
   ) : <p role="status" className="p-6">Loading dashboard...</p>;
-  return { overview, fallback };
+  return { overview, fallback, reload: () => setRevision(n => n + 1) };
 }
-
-const dataRevenue = [
-  { name: 'Jan', free: 4000, premium: 2400 },
-  { name: 'Feb', free: 3000, premium: 1398 },
-  { name: 'Mar', free: 2000, premium: 9800 },
-  { name: 'Apr', free: 2780, premium: 3908 },
-  { name: 'May', free: 1890, premium: 4800 },
-  { name: 'Jun', free: 2390, premium: 3800 },
-  { name: 'Jul', free: 3490, premium: 4300 },
-];
 
 const COLORS = ['#3B82F6', '#EC4899', '#8B5CF6', '#94A3B8'];
 
@@ -802,31 +804,77 @@ const ReportsTab: React.FC = () => {
 }
 
 const AnalyticsTab: React.FC = () => {
-  const { overview, fallback } = useOverview();
+  const { overview, fallback, reload } = useOverview<Analytics>('admin_analytics');
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState('');
   if (!overview) return fallback;
-  const { demographics } = overview;
-
+  const { demographics, revenue, duration, retention, matchRate } = overview;
+  const total = revenue.reduce((sum, month) => sum + month.net, 0);
+  const money = new Intl.NumberFormat('en-BD', { style: 'currency', currency: 'BDT' });
+  const metrics = [
+    ['Unique app visitors', overview.visitors],
+    ['Avg. completed visit', duration === null ? 'Awaiting visits' : Math.floor(duration / 60) + 'm ' + duration % 60 + 's'],
+    ['Returning visitors from prior 30 days', retention === null ? 'No prior visitors' : retention + '%'],
+    ['Messages sent', overview.messages],
+    ['Messages per sender', overview.perSender ?? 'No senders'],
+    ['New matches', overview.matches],
+    ['Accepted share of current requests', matchRate === null ? 'No requests' : matchRate + '%'],
+  ];
+  async function record(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    setSaving(true);
+    setNotice('');
+    const { error } = await supabase.from('premium_transactions').insert({
+      reference: String(fields.get('reference')).trim().toUpperCase(),
+      kind: fields.get('kind'), paid_on: fields.get('paid_on'), amount_bdt: fields.get('amount_bdt')
+    });
+    setSaving(false);
+    if (error) {
+      setNotice(error.code === '23505' ? 'That transaction ID is already recorded.' : error.message);
+      return;
+    }
+    form.reset();
+    setNotice('Transaction recorded.');
+    reload();
+  }
+  const field = 'rounded-lg border border-gray-300 dark:bg-gray-800 p-2 w-full';
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Revenue Chart */}
-      <div className="bg-white dark:bg-surface-dark p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
-        <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-6">Revenue Analytics</h3>
-        <div className="h-80">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={dataRevenue}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-              <XAxis dataKey="name" axisLine={false} tickLine={false} />
-              <YAxis axisLine={false} tickLine={false} />
-              <Tooltip
-                contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }}
-              />
-              <Legend />
-              <Bar dataKey="free" fill="#9CA3AF" radius={[4, 4, 0, 0]} name="Free Users" />
-              <Bar dataKey="premium" fill="#E63946" radius={[4, 4, 0, 0]} name="Premium Revenue" />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
+      <section className="bg-white dark:bg-surface-dark dark:text-white p-6 rounded-xl shadow-sm">
+        <h3 className="text-lg font-bold">Net premium revenue</h3>
+        <p className="text-sm text-gray-500 my-2">Six months through today · Dhaka time · Recorded payments less refunds</p>
+        {revenue.some(m => m.receipts > 0) ? (
+          <>
+            <p className="text-2xl font-bold">{money.format(total)}</p>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={revenue}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" tickLine={false} />
+                  <YAxis width={80} />
+                  <Tooltip formatter={value => money.format(Number(value))} />
+                  <Bar dataKey="net" name="Net revenue" fill="#E63946" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </>
+        ) : <p className="my-6">No payments or refunds recorded in this period.</p>}
+        <details className="border-t pt-3">
+          <summary className="cursor-pointer font-semibold text-primary">Record a verified payment or refund</summary>
+          <p className="text-sm my-3">Check the receipt in bKash first. Transactions are entered manually.</p>
+          <form onSubmit={record} className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
+            <label>Transaction ID<input className={field} required name="reference" pattern="[A-Za-z0-9_\-]{4,64}" /></label>
+            <label>Type<select name="kind" className={field}><option value="payment">Payment</option><option value="refund">Refund</option></select></label>
+            <label>Amount (BDT)<input className={field} name="amount_bdt" type="number" min="0.01" step="0.01" required /></label>
+            <label>Transaction date<input className={field} name="paid_on" type="date" max={overview.today} defaultValue={overview.today} required /></label>
+            <button disabled={saving} className="bg-primary text-white rounded-lg py-2">{saving ? 'Saving...' : 'Record transaction'}</button>
+          </form>
+          <p role="status">{notice}</p>
+        </details>
+      </section>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-surface-dark p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
@@ -846,25 +894,16 @@ const AnalyticsTab: React.FC = () => {
         </div>
 
         <div className="bg-white dark:bg-surface-dark p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-4">Engagement Stats</h3>
-          <div className="space-y-4">
-            <div className="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
-              <span className="text-gray-600 dark:text-gray-300">Avg. Session Duration</span>
-              <span className="font-bold text-gray-800 dark:text-white">14m 32s</span>
-            </div>
-            <div className="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
-              <span className="text-gray-600 dark:text-gray-300">Retention Rate</span>
-              <span className="font-bold text-green-500">68%</span>
-            </div>
-            <div className="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
-              <span className="text-gray-600 dark:text-gray-300">Messages Sent / User</span>
-              <span className="font-bold text-gray-800 dark:text-white">42</span>
-            </div>
-            <div className="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
-              <span className="text-gray-600 dark:text-gray-300">Match Rate</span>
-              <span className="font-bold text-primary">12%</span>
-            </div>
+          <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-4">Engagement · Last 30 days</h3>
+          <div className="space-y-2">
+            {metrics.map(([label, value]) => (
+              <div key={label} className="flex justify-between gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
+                <span className="text-gray-600 dark:text-gray-300">{label}</span>
+                <strong className="text-right dark:text-white">{value}</strong>
+              </div>
+            ))}
           </div>
+          <p className="text-xs text-gray-500 mt-3">Visits measure visible member app time in 20-second intervals. Request and message counts use existing records.</p>
         </div>
       </div>
     </div>

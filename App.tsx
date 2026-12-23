@@ -28,6 +28,26 @@ import { SupportProvider } from './SupportContext'; // Added SupportProvider
 
 // Layout for the main dating app experience
 const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  React.useEffect(() => {
+    let visit = crypto.randomUUID();
+    let lastVisible = Date.now();
+    function heartbeat() {
+      if (document.hidden) return;
+      if (Date.now() - lastVisible > 60000) visit = crypto.randomUUID();
+      lastVisible = Date.now();
+      void supabase.rpc('track_visit', { visit_id: visit }).then(({ error }) => {
+        if (error) console.warn('Visit unavailable', error.message);
+      });
+    }
+    heartbeat();
+    const timer = window.setInterval(heartbeat, 20000);
+    document.addEventListener('visibilitychange', heartbeat);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', heartbeat);
+    };
+  }, []);
+
   const location = useLocation();
   const { config, isDark, toggleTheme } = useSiteConfig();
 
