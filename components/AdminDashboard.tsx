@@ -10,21 +10,48 @@ import { useEvents } from '../EventContext';
 import { useModeration } from '../ModerationContext';
 import { useSupport } from '../SupportContext';
 
-// --- Charts Data ---
-const dataMatch = [
-  { name: 'Mon', matches: 650 },
-  { name: 'Tue', matches: 590 },
-  { name: 'Wed', matches: 800 },
-  { name: 'Thu', matches: 810 },
-  { name: 'Fri', matches: 560 },
-  { name: 'Sat', matches: 950 },
-  { name: 'Sun', matches: 842 },
-];
+interface Overview {
+  users: number;
+  events: number;
+  reports: number;
+  tickets: number;
+  activity: { name: string; matches: number }[];
+  demographics: { name: string; value: number }[];
+}
 
-const dataUser = [
-  { name: 'Male', value: 65 },
-  { name: 'Female', value: 35 },
-];
+function useOverview() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const { reports } = useReports();
+  const { events } = useEvents();
+  const { tickets } = useSupport();
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      const { data, error } = await supabase.rpc('staff_overview');
+      if (!active) return;
+      setFailed(Boolean(error || !data));
+      setOverview(error ? null : data);
+      timer = setTimeout(refresh, 30000);
+    }
+    void refresh();
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [reports, events, tickets, revision]);
+
+  const fallback = failed ? (
+    <div role="alert" className="p-6 text-red-500">
+      Dashboard data unavailable.
+      <button className="ml-3 underline" onClick={() => setRevision(n => n + 1)}>Retry</button>
+    </div>
+  ) : <p role="status" className="p-6">Loading dashboard...</p>;
+  return { overview, fallback };
+}
 
 const dataRevenue = [
   { name: 'Jan', free: 4000, premium: 2400 },
@@ -36,7 +63,7 @@ const dataRevenue = [
   { name: 'Jul', free: 3490, premium: 4300 },
 ];
 
-const COLORS = ['#3B82F6', '#EC4899'];
+const COLORS = ['#3B82F6', '#EC4899', '#8B5CF6', '#94A3B8'];
 
 // --- Sub-components ---
 
@@ -82,32 +109,16 @@ const RichTextEditor: React.FC<{ value: string; onChange: (val: string) => void 
 
 const OverviewTab: React.FC = () => {
   const { reports, updateReportStatus } = useReports();
-  const { events } = useEvents();
-  const { tickets } = useSupport();
-  const [totalUsers, setTotalUsers] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchStats = async () => {
-      setIsLoading(true);
-      const { count, error } = await supabase
-        .from('profiles')
-        .select('*', { count: 'exact', head: true });
-
-      if (!error) {
-        setTotalUsers(count || 0);
-      }
-      setIsLoading(false);
-    };
-
-    fetchStats();
-  }, [reports, events, tickets]); // Refresh when contexts change
-
+  const { overview, fallback } = useOverview();
+  if (!overview) return fallback;
+  const { activity, demographics } = overview;
+  const activeUsers = demographics.reduce((total, group) => total + group.value, 0);
+  const matches = activity.reduce((total, day) => total + day.matches, 0);
   const stats = [
-    { label: 'Total Users', value: totalUsers.toString(), icon: 'people', color: 'blue', trend: '+12%', trendDirection: 'up' },
-    { label: 'Events Active', value: events.length.toString(), icon: 'event', color: 'purple', trend: '+5%', trendDirection: 'up' },
-    { label: 'Active Reports', value: reports.filter(r => r.status !== 'Resolved').length.toString(), icon: 'report_problem', color: 'amber', trend: '-2%', trendDirection: 'down' },
-    { label: 'Pending Tickets', value: tickets.filter(t => t.status === 'Open').length.toString(), icon: 'confirmation_number', color: 'green', trend: '+8%', trendDirection: 'up' },
+    { label: 'Total Users', value: overview.users, icon: 'people', color: 'blue' },
+    { label: 'Active & Upcoming Events', value: overview.events, icon: 'event', color: 'purple' },
+    { label: 'Active Reports', value: overview.reports, icon: 'report_problem', color: 'amber' },
+    { label: 'Open Tickets', value: overview.tickets, icon: 'confirmation_number', color: 'green' },
   ];
 
   const handleResolve = (id: string) => {
@@ -120,14 +131,6 @@ const OverviewTab: React.FC = () => {
       alert(`User ${report.user} banned successfully.`);
     }
   };
-
-  if (isLoading && totalUsers === 0) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -144,13 +147,6 @@ const OverviewTab: React.FC = () => {
                 <span className="material-icons-round">{stat.icon}</span>
               </div>
             </div>
-            <div className="flex items-center text-sm">
-              <span className={`flex items-center font-medium ${stat.trendDirection === 'up' ? 'text-green-500' : 'text-red-500'}`}>
-                <span className="material-icons-round text-base mr-0.5">{stat.trendDirection === 'up' ? 'trending_up' : 'trending_down'}</span>
-                {stat.trend}
-              </span>
-              <span className="text-gray-400 ml-2">vs last month</span>
-            </div>
           </div>
         ))}
       </div>
@@ -160,10 +156,11 @@ const OverviewTab: React.FC = () => {
         <div className="lg:col-span-2 bg-white dark:bg-surface-dark p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
           <div className="flex justify-between items-center mb-6">
             <h3 className="text-lg font-bold text-gray-800 dark:text-white">Match Activity</h3>
+            <span className="text-sm text-gray-500">{matches} in 7 days · Dhaka time</span>
           </div>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={dataMatch}>
+              <AreaChart data={activity}>
                 <defs>
                   <linearGradient id="colorMatches" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.4} />
@@ -171,9 +168,9 @@ const OverviewTab: React.FC = () => {
                   </linearGradient>
                 </defs>
                 <XAxis dataKey="name" axisLine={false} tickLine={false} />
-                <YAxis axisLine={false} tickLine={false} />
+                <YAxis allowDecimals={false} domain={[0, matches ? "auto" : 1]} axisLine={false} tickLine={false} />
                 <Tooltip />
-                <Area type="monotone" dataKey="matches" stroke="#F59E0B" fillOpacity={1} fill="url(#colorMatches)" />
+                <Area type="monotone" dataKey="matches" name="Matches" dot={{ r: 3 }} stroke="#F59E0B" fillOpacity={1} fill="url(#colorMatches)" />
               </AreaChart>
             </ResponsiveContainer>
           </div>
@@ -184,8 +181,8 @@ const OverviewTab: React.FC = () => {
           <div className="h-64 relative">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={dataUser} innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                  {dataUser.map((entry, index) => (
+                <Pie data={demographics} innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                  {demographics.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
@@ -193,9 +190,17 @@ const OverviewTab: React.FC = () => {
               </PieChart>
             </ResponsiveContainer>
             <div className="absolute inset-0 flex items-center justify-center flex-col pointer-events-none">
-              <span className="text-2xl font-bold text-gray-700 dark:text-gray-200">Total</span>
-              <span className="text-sm text-gray-500">Active</span>
+              <span className="text-2xl font-bold text-gray-700 dark:text-gray-200">{activeUsers}</span>
+              <span className="text-sm text-gray-500">Active profiles</span>
             </div>
+          </div>
+          <div className="flex flex-wrap justify-center gap-3 text-sm text-gray-600 dark:text-gray-300">
+            {demographics.map((group, index) => (
+              <span key={group.name} className="flex items-center gap-1">
+                <span className="rounded-full w-3 h-3" style={{ backgroundColor: COLORS[index] }} />
+                {group.name} {group.value}
+              </span>
+            ))}
           </div>
         </div>
       </div>
@@ -797,32 +802,9 @@ const ReportsTab: React.FC = () => {
 }
 
 const AnalyticsTab: React.FC = () => {
-  const [userDistribution, setUserDistribution] = useState<{ name: string; value: number }[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-
-  useEffect(() => {
-    const fetchAnalytics = async () => {
-      setIsLoading(true);
-      // Fetch Gender Distribution
-      const { data: maleCount } = await supabase
-        .from('profiles')
-        .select('*', { count: 'exact', head: true })
-        .eq('gender', 'Male');
-
-      const { data: femaleCount } = await supabase
-        .from('profiles')
-        .select('*', { count: 'exact', head: true })
-        .eq('gender', 'Female');
-
-      setUserDistribution([
-        { name: 'Male', value: maleCount ? (maleCount as any).length : 65 }, // Fallback to demo if counts are 0/empty
-        { name: 'Female', value: femaleCount ? (femaleCount as any).length : 35 },
-      ]);
-      setIsLoading(false);
-    };
-
-    fetchAnalytics();
-  }, []);
+  const { overview, fallback } = useOverview();
+  if (!overview) return fallback;
+  const { demographics } = overview;
 
   return (
     <div className="space-y-6 animate-fade-in">
@@ -848,12 +830,12 @@ const AnalyticsTab: React.FC = () => {
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-surface-dark p-6 rounded-xl shadow-sm border border-gray-100 dark:border-gray-700">
-          <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-6">User Demographic Growth</h3>
+          <h3 className="text-lg font-bold text-gray-800 dark:text-white mb-6">Active User Demographics</h3>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={userDistribution.length > 0 ? userDistribution : dataUser} innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
-                  {(userDistribution.length > 0 ? userDistribution : dataUser).map((entry, index) => (
+                <Pie data={demographics} innerRadius={60} outerRadius={80} paddingAngle={5} dataKey="value">
+                  {demographics.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                   ))}
                 </Pie>
