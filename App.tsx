@@ -7,6 +7,7 @@ import ChatView from './components/ChatView';
 import InboxView from './components/InboxView';
 import ProfileView from './components/ProfileView';
 import AdminDashboard from './components/AdminDashboard';
+import PasswordRecovery from './components/PasswordRecovery';
 import Login from './components/Login';
 import AdminLogin from './components/AdminLogin';
 import Register from './components/Register';
@@ -213,6 +214,8 @@ const AppRoutes: React.FC = () => {
       
       {/* Auth Routes */}
       <Route path="/login" element={<Login />} />
+      <Route path="/forgot-password" element={<PasswordRecovery />} />
+      <Route path="/reset-password" element={<React.Fragment key="reset"><PasswordRecovery reset /></React.Fragment>} />
       <Route path="/register" element={<Register />} />
       <Route path="/verify-otp" element={<OTPVerification />} />
       <Route path="/interests" element={<InterestsSetup />} />

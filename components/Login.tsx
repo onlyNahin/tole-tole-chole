@@ -76,6 +76,9 @@ const Login: React.FC = () => {
           </button>
         </div>
 
+        <div className="mt-6 text-center">
+          <Link to="/forgot-password" className="font-bold text-primary hover:underline">পাসওয়ার্ড ভুলে গেছেন?</Link>
+        </div>
         <div className="mt-8 text-center">
           <p className="text-sm text-gray-500 dark:text-gray-400">
             একাউন্ট নেই?{' '}
@@ -134,7 +137,7 @@ const Login: React.FC = () => {
         <div>
           <div className="flex justify-between items-center mb-1">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">পাসওয়ার্ড</label>
-            <a href="#" className="text-xs font-bold text-primary hover:text-primary-dark">ভুলে গেছেন?</a>
+            <Link to="/forgot-password" state={{ email: isEmail ? formData.identifier : "" }} className="text-xs font-bold text-primary hover:text-primary-dark">ভুলে গেছেন?</Link>
           </div>
           <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 material-icons-round text-gray-400">lock</span>

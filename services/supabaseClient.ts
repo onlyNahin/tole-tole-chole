@@ -8,7 +8,36 @@ if (!supabaseUrl || !supabaseAnonKey) {
   console.warn('Supabase credentials missing. Integration might not work correctly.');
 }
 
-export const supabase = createClient(
-  supabaseUrl || '',
-  supabaseAnonKey || ''
-);
+// Supabase recovery links and HashRouter both use the fragment.
+// Keep the recovery session in memory, separate from any signed-in account.
+function takeRecoveryLink() {
+  const params = new URLSearchParams(window.location.hash.slice(1));
+  const recovery = params.get('type') === 'recovery';
+  if (!recovery && !params.has('error')) return null;
+  window.history.replaceState(null, '', window.location.pathname + '#/reset-password');
+  return {
+    access_token: params.get('access_token') || '',
+    refresh_token: params.get('refresh_token') || ''
+  };
+}
+
+const tokens = takeRecoveryLink();
+export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+
+function startRecovery() {
+  if (!tokens?.access_token || !tokens.refresh_token) return null;
+  const client = createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      storageKey: 'password-recovery',
+      persistSession: false,
+      detectSessionInUrl: false,
+      autoRefreshToken: false
+    }
+  });
+  return client.auth.setSession(tokens).then(({ data, error }) => {
+    if (error || !data.user) return null;
+    return { client, email: data.user.email };
+  }).catch(() => null);
+}
+
+export const recoverySession = startRecovery();
