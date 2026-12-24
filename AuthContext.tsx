@@ -35,10 +35,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       if (data) {
-        // Map DB fields to UserProfile interface
+        // Score only saved fields, before applying display defaults.
+        const fields = [
+          data.full_name?.trim(),
+          data.age >= 18,
+          data.avatar_url?.trim(),
+          data.education?.trim(),
+          data.bio?.trim(),
+          data.interests?.some((item: string) => item?.trim()),
+        ];
         const mappedProfile: UserProfile = {
           id: data.id,
           shareCity: data.share_city,
+          completion: Math.round(100 * fields.filter(Boolean).length / fields.length),
           name: data.full_name || 'User',
           username: data.username,
           age: data.age || 0,
