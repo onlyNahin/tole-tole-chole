@@ -8,6 +8,8 @@ import { useSiteConfig } from '../SiteConfigContext';
 // Access the global L variable from Leaflet script in index.html
 declare const L: any;
 
+const RAJSHAHI_CENTER = [24.3745, 88.6042];
+
 const LocationView: React.FC = () => {
   const { profiles, loading, error } = useMembers();
   const navigate = useNavigate();
@@ -16,55 +18,37 @@ const LocationView: React.FC = () => {
   
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<any>(null);
-  const layerRef = useRef<any>(null);
-
-  // Rajshahi Center Coordinates
-  const RAJSHAHI_CENTER = [24.3745, 88.6042];
+  const [mapFailed, setMapFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    // Check if Leaflet is loaded
-    if (typeof L === 'undefined' || !mapContainerRef.current) return;
-
-    // Initialize Map
-    if (!mapInstanceRef.current) {
-        const map = L.map(mapContainerRef.current, {
-            center: RAJSHAHI_CENTER,
-            zoom: 13,
-            zoomControl: false, // We'll add custom controls if needed or rely on touch
-            attributionControl: false
-        });
-
-        // Add attribution manually in a cleaner way if desired, or let Leaflet handle it via tile options
-        L.control.attribution({ prefix: false }).addAttribution('&copy; OpenStreetMap').addTo(map);
-
-        mapInstanceRef.current = map;
+    if (typeof L === 'undefined' || !mapContainerRef.current) {
+      setMapFailed(true);
+      return;
     }
-
+    setMapFailed(false);
+    const map = L.map(mapContainerRef.current, {
+      center: RAJSHAHI_CENTER,
+      zoom: 13,
+      zoomControl: false,
+      attributionControl: false
+    });
+    mapInstanceRef.current = map;
+    L.control.attribution({ prefix: false }).addTo(map);
+    const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
+    });
+    tiles.on('tileerror', () => setMapFailed(true));
+    tiles.addTo(map);
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(mapContainerRef.current);
     return () => {
-      mapInstanceRef.current?.remove();
+      observer.disconnect();
+      map.remove();
       mapInstanceRef.current = null;
-      layerRef.current = null;
     };
-  }, []);
-
-  // Handle Theme Changes for Tiles
-  useEffect(() => {
-     if (!mapInstanceRef.current) return;
-
-     if (layerRef.current) {
-         mapInstanceRef.current.removeLayer(layerRef.current);
-     }
-
-     const tileUrl = isDark 
-        ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' // Dark Matter
-        : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png'; // Voyager (cleaner than OSM default)
-
-     layerRef.current = L.tileLayer(tileUrl, {
-        maxZoom: 19,
-        subdomains: 'abcd',
-     }).addTo(mapInstanceRef.current);
-
-  }, [isDark]);
+  }, [retry]);
 
   const handleZoomIn = () => mapInstanceRef.current?.zoomIn();
   const handleZoomOut = () => mapInstanceRef.current?.zoomOut();
@@ -104,15 +88,24 @@ const LocationView: React.FC = () => {
       </div>
 
       {/* Leaflet Map Container */}
-      <div id="map" ref={mapContainerRef} className="flex-1 w-full h-full z-0"></div>
+      <div id="map" ref={mapContainerRef} className={`flex-1 w-full h-full z-0 ${isDark ? '[&_.leaflet-tile-pane]:[filter:invert(1)_hue-rotate(180deg)_brightness(.85)]' : ''}`}></div>
+      {mapFailed && (
+        <div role="alert" className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-white p-3 rounded-xl shadow-lg text-center">
+          ম্যাপ লোড করতে সমস্যা হচ্ছে।
+          <button className="block mx-auto font-bold text-primary" onClick={() => {
+            if (typeof L === 'undefined') window.location.reload();
+            else setRetry(n => n + 1);
+          }}>আবার চেষ্টা করুন</button>
+        </div>
+      )}
 
-      <section className="absolute bottom-4 left-4 bg-white rounded-xl p-3 max-h-48 overflow-auto z-[450]">
+      <section className="absolute bottom-8 left-4 bg-white rounded-xl p-3 max-h-48 overflow-auto z-[450]">
         <h2 className="font-bold">Sharing Rajshahi as their city</h2>
         {error || (loading ? 'Loading...' : !profiles.some(p => p.location) && 'No members sharing yet.')}
         {profiles.filter(p => p.location).map(p => <button className="block" key={p.id} onClick={() => setSelectedUser(p)}>{p.name}</button>)}
       </section>
       {selectedUser && (
-        <div className="absolute bottom-4 left-4 right-4 z-[500] animate-float-up">
+        <div className="absolute bottom-8 left-4 right-4 z-[500] animate-float-up">
            <div className="bg-white dark:bg-surface-dark rounded-2xl p-4 shadow-2xl border border-gray-100 dark:border-gray-700 flex items-center gap-4 relative max-w-md mx-auto">
               <button 
                 onClick={() => setSelectedUser(null)} 
