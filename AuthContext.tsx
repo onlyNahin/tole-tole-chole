@@ -1,3 +1,4 @@
+import { DEFAULT_AVATAR } from './services/profileAvatar';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { supabase } from './services/supabaseClient';
 import { User } from '@supabase/supabase-js';
@@ -39,7 +40,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const fields = [
           data.full_name?.trim(),
           data.age >= 18,
-          data.avatar_url?.trim(),
+          data.avatar_url?.trim() && data.avatar_url !== DEFAULT_AVATAR,
           data.education?.trim(),
           data.bio?.trim(),
           data.interests?.some((item: string) => item?.trim()),
@@ -54,7 +55,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           location: data.location || '',
           distance: '0 km', // Default
           bio: data.bio || '',
-          image: data.avatar_url || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=60',
+          image: data.avatar_url?.trim() || DEFAULT_AVATAR,
           education: data.education,
           interests: data.interests || [],
           email,

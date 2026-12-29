@@ -1,3 +1,4 @@
+import { DEFAULT_AVATAR } from '../services/profileAvatar';
 import React, { useState, useRef, useEffect } from 'react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar, CartesianGrid, Legend, LineChart, Line } from 'recharts';
 import { supabase } from '../services/supabaseClient';
@@ -931,7 +932,7 @@ const UserManagementTab: React.FC = () => {
       console.error('Error fetching users:', error);
     } else {
       setUsers(data.map(p => ({ ...p, name: p.full_name || p.username || 'Member', location: p.location || '',
-        image: p.avatar_url, joinedDate: p.joined_date, isPremium: p.is_premium, isVerified: p.is_verified,
+        image: p.avatar_url?.trim() || DEFAULT_AVATAR, joinedDate: p.joined_date, isPremium: p.is_premium, isVerified: p.is_verified,
         phoneNumber: p.mobile, socialLink: p.social_link, secondaryPhoneNumber: p.secondary_mobile })));
     }
     setIsLoading(false);
@@ -2535,7 +2536,7 @@ const PremiumManagementTab: React.FC = () => {
       console.error('Error fetching users for premium:', error);
     } else {
       setUsers(data.map(p => ({ ...p, name: p.full_name || p.username || 'Member', location: p.location || '',
-        image: p.avatar_url, joinedDate: p.joined_date, isPremium: p.is_premium, isVerified: p.is_verified,
+        image: p.avatar_url?.trim() || DEFAULT_AVATAR, joinedDate: p.joined_date, isPremium: p.is_premium, isVerified: p.is_verified,
         phoneNumber: p.mobile, socialLink: p.social_link, secondaryPhoneNumber: p.secondary_mobile })));
     }
     setIsLoading(false);

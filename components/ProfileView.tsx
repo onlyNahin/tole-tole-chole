@@ -1,3 +1,4 @@
+import { DEFAULT_AVATAR } from '../services/profileAvatar';
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { supabase } from '../services/supabaseClient';
@@ -169,7 +170,7 @@ const ProfileView: React.FC = () => {
     email: authProfile?.email || 'arif.demo@email.com',
     bio: authProfile?.bio || 'Software Engineer @ Rajshahi',
     education: authProfile?.education || 'রাজশাহী বিশ্ববিদ্যালয়',
-    image: authProfile?.image || 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=60',
+    image: authProfile?.image || DEFAULT_AVATAR,
     gallery: [] as string[],
     interests: authProfile?.interests || ['💻 Tech', '🎮 Gaming', '✈️ Travel', '🎵 Music']
   });

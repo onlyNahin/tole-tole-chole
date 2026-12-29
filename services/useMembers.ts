@@ -1,3 +1,4 @@
+import { DEFAULT_AVATAR } from './profileAvatar';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { useAuth } from '../AuthContext';
@@ -24,7 +25,7 @@ export function useMembers() {
       setError(members.error?.message || links.error?.message || '');
       setProfiles((members.data || []).map(p => ({
         id: p.id, username: p.username, name: p.full_name || p.username || 'Member',
-        age: p.age, image: p.avatar_url || '', interests: p.interests || [],
+        age: p.age, image: p.avatar_url?.trim() || DEFAULT_AVATAR, interests: p.interests || [],
         education: p.education, bio: p.bio || '', location: p.shared_city || '',
         distance: '', isVerified: p.is_verified
       })));
