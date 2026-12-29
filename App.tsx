@@ -5,6 +5,7 @@ import LandingPage from './components/LandingPage';
 import SwipeView from './components/SwipeView';
 import ChatView from './components/ChatView';
 import InboxView from './components/InboxView';
+import MemberAlerts from './components/MemberAlerts';
 import ProfileView from './components/ProfileView';
 import AdminDashboard from './components/AdminDashboard';
 import PasswordRecovery from './components/PasswordRecovery';
@@ -49,6 +50,8 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     };
   }, []);
 
+  const { profile } = useAuth();
+  const english = profile?.language === 'en';
   const location = useLocation();
   const { config, isDark, toggleTheme } = useSiteConfig();
 
@@ -62,6 +65,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <div className="flex h-screen w-full bg-gray-100 dark:bg-black overflow-hidden transition-colors duration-300 font-sans">
       
+      <MemberAlerts />
       {/* --- DESKTOP SIDEBAR (Hidden on Mobile) --- */}
       <aside className="hidden md:flex w-72 flex-col bg-white dark:bg-surface-dark border-r border-gray-200 dark:border-gray-800 z-30 shadow-sm transition-colors duration-300">
          <div className="p-6 flex items-center gap-3">
@@ -77,13 +81,13 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
          <nav className="flex-1 px-4 py-4 space-y-2 overflow-y-auto">
             {[
-              { path: '/app', icon: 'style', label: 'Discover' },
-              { path: '/app/map', icon: 'explore', label: 'Nearby Map' },
-              { path: '/app/connections', icon: 'group', label: 'Connections' },
-              { path: '/app/chat', icon: 'chat_bubble', label: 'Matches & Chat' },
-              { path: '/app/events', icon: 'event', label: 'Events' },
-              { path: '/app/profile', icon: 'person', label: 'My Profile' },
-              { path: '/app/premium', icon: 'star', label: 'Premium', highlight: true },
+              { path: '/app', icon: 'style', label: english ? 'Discover' : 'খুঁজুন' },
+              { path: '/app/map', icon: 'explore', label: english ? 'Nearby Map' : 'কাছাকাছি মানচিত্র' },
+              { path: '/app/connections', icon: 'group', label: english ? 'Connections' : 'কানেকশন' },
+              { path: '/app/chat', icon: 'chat_bubble', label: english ? 'Matches & Chat' : 'ম্যাচ ও চ্যাট' },
+              { path: '/app/events', icon: 'event', label: english ? 'Events' : 'ইভেন্ট' },
+              { path: '/app/profile', icon: 'person', label: english ? 'My Profile' : 'আমার প্রোফাইল' },
+              { path: '/app/premium', icon: 'star', label: english ? 'Premium' : 'প্রিমিয়াম', highlight: true },
             ].map((item) => (
               <Link 
                 key={item.path} 
@@ -106,7 +110,7 @@ const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
                <span className="material-icons-round">{isDark ? 'light_mode' : 'dark_mode'}</span>
-               {isDark ? 'Light Mode' : 'Dark Mode'}
+               {isDark ? (english ? 'Light Mode' : 'লাইট মোড') : (english ? 'Dark Mode' : 'ডার্ক মোড')}
             </button>
          </div>
       </aside>

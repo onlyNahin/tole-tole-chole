@@ -1,1095 +1,333 @@
-import { DEFAULT_AVATAR } from '../services/profileAvatar';
-import React, { useState, useRef, useEffect } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { supabase } from '../services/supabaseClient';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../AuthContext';
 import { useSiteConfig } from '../SiteConfigContext';
 import { useSupport } from '../SupportContext';
+import { supabase } from '../services/supabaseClient';
+import { DEFAULT_AVATAR } from '../services/profileAvatar';
+import { readProfileImage, changeAccountPassword } from '../services/profileActions';
+import { UserProfile } from '../types';
+import ProfileStats from './ProfileStats';
 
-const digits = new Intl.NumberFormat('bn-BD');
-function ProfileStats({ completion }: { completion?: number }) {
-  const { user } = useAuth();
-  const [counts, setCounts] = useState<{ matches: number; likes: number } | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
+const input = 'block w-full mt-1 rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2.5 text-gray-900 dark:text-white';
+const button = 'rounded-xl bg-primary text-white px-4 py-2.5 font-semibold disabled:opacity-50';
+const secondary = 'rounded-xl border border-gray-300 dark:border-gray-600 px-4 py-2.5 disabled:opacity-50';
+const card = 'rounded-2xl bg-white dark:bg-surface-dark border border-gray-200 dark:border-gray-700 p-5 space-y-4';
 
-  useEffect(() => {
-    if (!user) return;
-    let active = true;
-    let loading = false;
-    async function refresh() {
-      if (loading || document.hidden) return;
-      loading = true;
-      try {
-        const [matches, likes] = await Promise.all([
-          supabase.from('connections').select('id', { count: 'exact', head: true })
-            .eq('status', 'accepted').or('user_1.eq.' + user.id + ',user_2.eq.' + user.id),
-          supabase.from('connections').select('id', { count: 'exact', head: true })
-            .eq('status', 'pending').eq('user_2', user.id),
-        ]);
-        if (!active) return;
-        if (matches.error || likes.error || matches.count == null || likes.count == null) {
-          throw new Error('Counts unavailable');
-        }
-        setCounts({ matches: matches.count, likes: likes.count });
-        setFailed(false);
-      } catch {
-        if (active) setFailed(true);
-      } finally {
-        loading = false;
-      }
-    }
-    void refresh();
-    const timer = window.setInterval(refresh, 30000);
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('focus', refresh);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('focus', refresh);
-    };
-  }, [user?.id, retry]);
-
-  const placeholder = failed ? '—' : '…';
-  return (
-    <>
-          <div className="flex items-center gap-4">
-            <div className="flex flex-col items-center bg-white dark:bg-black/20 p-3 rounded-2xl shadow-sm min-w-[80px] border border-gray-100 dark:border-white/5">
-              <span className="text-xl font-bold text-primary">{counts && !failed ? digits.format(counts.matches) : placeholder}</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wide">Matches</span>
-            </div>
-            <div className="w-[1px] h-8 bg-gray-300 dark:bg-gray-700"></div>
-            <div className="flex flex-col items-center bg-white dark:bg-black/20 p-3 rounded-2xl shadow-sm min-w-[80px] border border-gray-100 dark:border-white/5">
-              <span className="text-xl font-bold text-secondary" title="Incoming requests awaiting your response">{counts && !failed ? digits.format(counts.likes) : placeholder}</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wide">Likes</span>
-            </div>
-            <div className="w-[1px] h-8 bg-gray-300 dark:bg-gray-700"></div>
-            <div className="flex flex-col items-center bg-white dark:bg-black/20 p-3 rounded-2xl shadow-sm min-w-[80px] border border-gray-100 dark:border-white/5">
-              <span className="text-xl font-bold text-accent" title="Name, age, profile photo, education, bio and interests">{completion == null ? '—' : digits.format(completion) + '%'}</span>
-              <span className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wide">Complete</span>
-            </div>
-          </div>
-      {failed && <button className="text-sm text-primary" onClick={() => setRetry(n => n + 1)}>Retry loading matches and likes</button>}
-    </>
-  );
+function Toggle({ label, hint, checked, disabled, onChange }: {
+  label: string; hint?: string; checked: boolean; disabled: boolean; onChange: (checked: boolean) => void;
+}) {
+  return <label className="flex items-center justify-between gap-4 cursor-pointer">
+    <span><span className="block font-medium">{label}</span>{hint && <span className="block text-sm text-gray-500 dark:text-gray-400 mt-1">{hint}</span>}</span>
+    <input type="checkbox" className="w-5 h-5 accent-primary shrink-0" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />
+  </label>;
 }
 
-const ProfileView: React.FC = () => {
-  const navigate = useNavigate();
-  const { logout, profile: authProfile, updateProfile } = useAuth();
+export default function ProfileView() {
+  const { user, profile, isLoading, updateProfile, logout, refreshProfile } = useAuth();
   const { config } = useSiteConfig();
   const { addTicket } = useSupport();
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
-
-  // Settings State
-  const [distance, setDistance] = useState(15);
-  const [ageRange, setAgeRange] = useState<[number, number]>([20, 30]);
-  const [showActivityStatus, setShowActivityStatus] = useState(true);
-  const [savingLocation, setSavingLocation] = useState(false);
-
-  // App Settings Modal State
-  const [activeModal, setActiveModal] = useState<'notifications' | 'language' | 'privacy' | 'support' | null>(null);
-
-  // Notification Settings
-  const [notifSettings, setNotifSettings] = useState({
-    push: true,
-    email: true,
-    promo: false
-  });
-
-  // Language Settings
-  const [language, setLanguage] = useState('Bangla');
-
-  // Support Form State
-  const [supportIssue, setSupportIssue] = useState('');
-  const [isSupportSubmitting, setIsSupportSubmitting] = useState(false);
-
-  // Slider Logic
-  const sliderRef = useRef<HTMLDivElement>(null);
-  const [isDragging, setIsDragging] = useState<'min' | 'max' | null>(null);
-  const minAge = 18;
-  const maxAge = 60;
+  const navigate = useNavigate();
+  const english = profile?.language === 'en';
+  const t = (bn: string, en: string) => english ? en : bn;
+  const [busy, setBusy] = useState(false);
+  const locked = useRef(false);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [interests, setInterests] = useState<string[]>([]);
+  const [security, setSecurity] = useState<'email' | 'password' | null>(null);
+  const [privacy, setPrivacy] = useState(false);
+  const [discovery, setDiscovery] = useState({ maxDistance: 15, minAge: 18, maxAge: 60 });
+  const [permission, setPermission] = useState(typeof Notification === 'undefined' ? 'unsupported' : Notification.permission);
+  const gallerySlot = useRef<number>(0);
+  const avatarInput = useRef<HTMLInputElement>(null);
+  const galleryInput = useRef<HTMLInputElement>(null);
+  const [removePhoto, setRemovePhoto] = useState<number | 'avatar' | null>(null);
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent | TouchEvent) => {
-      if (!isDragging || !sliderRef.current) return;
-
-      const rect = sliderRef.current.getBoundingClientRect();
-      const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
-
-      // Calculate percentage
-      let percent = (clientX - rect.left) / rect.width;
-      percent = Math.max(0, Math.min(1, percent));
-
-      const rawValue = Math.round(minAge + percent * (maxAge - minAge));
-
-      setAgeRange(prev => {
-        const [min, max] = prev;
-        const gap = 1;
-
-        if (isDragging === 'min') {
-          const newValue = Math.min(Math.max(minAge, rawValue), max - gap);
-          return [newValue, max];
-        } else {
-          const newValue = Math.max(Math.min(maxAge, rawValue), min + gap);
-          return [min, newValue];
-        }
-      });
-    };
-
-    const handleMouseUp = () => {
-      setIsDragging(null);
-    };
-
-    if (isDragging) {
-      window.addEventListener('mousemove', handleMouseMove);
-      window.addEventListener('touchmove', handleMouseMove);
-      window.addEventListener('mouseup', handleMouseUp);
-      window.addEventListener('touchend', handleMouseUp);
-    }
-
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('touchmove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
-      window.removeEventListener('touchend', handleMouseUp);
-    };
-  }, [isDragging]);
-
-  // Calculations for slider visuals
-  const getPercent = (value: number) => ((value - minAge) / (maxAge - minAge)) * 100;
-  const minPos = getPercent(ageRange[0]);
-  const maxPos = getPercent(ageRange[1]);
-
-  // Profile State
-  const [profile, setProfile] = useState({
-    name: authProfile?.name || 'আরিফুর রহমান',
-    age: authProfile?.age || 25,
-    email: authProfile?.email || 'arif.demo@email.com',
-    bio: authProfile?.bio || 'Software Engineer @ Rajshahi',
-    education: authProfile?.education || 'রাজশাহী বিশ্ববিদ্যালয়',
-    image: authProfile?.image || DEFAULT_AVATAR,
-    gallery: [] as string[],
-    interests: authProfile?.interests || ['💻 Tech', '🎮 Gaming', '✈️ Travel', '🎵 Music']
-  });
-
-  // Sync with AuthContext
-  useEffect(() => {
-    if (authProfile) {
-      setProfile({
-        name: authProfile.name,
-        age: authProfile.age,
-        email: authProfile.email || profile.email,
-        bio: authProfile.bio,
-        education: authProfile.education || '',
-        image: authProfile.image,
-        gallery: [], // Gallery needs separate handling if implemented
-        interests: authProfile.interests || []
-      });
-    }
-  }, [authProfile]);
-
-  // Edit Profile Modal State
-  const [isEditing, setIsEditing] = useState(false);
-  const [editForm, setEditForm] = useState(profile);
-
-  // Gallery State
-  const [targetGalleryIndex, setTargetGalleryIndex] = useState<number>(-1);
-
-  // Security Modal State
-  const [securityModal, setSecurityModal] = useState<{
-    isOpen: boolean;
-    type: 'email' | 'password' | null;
-    step: 'input' | 'otp';
-    tempData: any;
-  }>({
-    isOpen: false,
-    type: null,
-    step: 'input',
-    tempData: null
-  });
-
-  const [otp, setOtp] = useState(['', '', '', '']);
-  const [otpError, setOtpError] = useState('');
-  const otpInputRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  // --- Handlers ---
-
-  // 1. Profile Picture Upload
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        setProfile(prev => ({ ...prev, image: base64 }));
-        // Persist to DB
-        await updateProfile({ image: base64 });
-      };
-      reader.readAsDataURL(file);
-    }
-  };
-
-  const triggerFileInput = () => {
-    fileInputRef.current?.click();
-  };
-
-  // Gallery Handlers
-  const handleGalleryClick = (index: number) => {
-    setTargetGalleryIndex(index);
-    galleryInputRef.current?.click();
-  }
-
-  const handleGalleryFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        const newImage = reader.result as string;
-        setProfile(prev => {
-          const newGallery = [...prev.gallery];
-          if (targetGalleryIndex < newGallery.length) {
-            // Replace existing
-            newGallery[targetGalleryIndex] = newImage;
-          } else {
-            // Add new
-            newGallery.push(newImage);
-          }
-          return { ...prev, gallery: newGallery };
-        });
-      };
-      reader.readAsDataURL(file);
-    }
-    if (galleryInputRef.current) galleryInputRef.current.value = '';
-  }
-
-  const removeGalleryImage = (e: React.MouseEvent, index: number) => {
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (window.confirm('Are you sure you want to remove this photo?')) {
-      setProfile(prev => {
-        const newGallery = prev.gallery.filter((_, i) => i !== index);
-        return { ...prev, gallery: newGallery };
-      });
-    }
-  }
-
-  // 2. Basic Profile Edit
-  const handleEditClick = () => {
-    setEditForm(profile);
-    setIsEditing(true);
-  };
-
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsEditing(false);
-
-    // Persist to Supabase
-    const { error } = await updateProfile({
-      name: editForm.name,
-      age: editForm.age,
-      bio: editForm.bio,
-      education: editForm.education,
-      interests: editForm.interests
+    if (profile) setDiscovery({
+      maxDistance: profile.maxDistance ?? 15, minAge: profile.minAge ?? 18, maxAge: profile.maxAge ?? 60
     });
+  }, [profile?.maxDistance, profile?.minAge, profile?.maxAge]);
 
-    if (error) {
-      alert('Failed to save changes. Please try again.');
-      console.error('Update Error:', error);
-    } else {
-      // Optimistically update local state if needed (though useEffect should catch it)
-      setProfile(editForm);
-    }
-  };
-
-  const toggleEditInterest = (interest: string) => {
-    if (editForm.interests.includes(interest)) {
-      setEditForm({ ...editForm, interests: editForm.interests.filter(i => i !== interest) });
-    } else {
-      if (editForm.interests.length < 5) {
-        setEditForm({ ...editForm, interests: [...editForm.interests, interest] });
-      } else {
-        alert("Maximum 5 interests allowed");
-      }
-    }
-  };
-
-  // 3. Security Changes
-  const openSecurityModal = (type: 'email' | 'password') => {
-    setSecurityModal({
-      isOpen: true,
-      type,
-      step: 'input',
-      tempData: type === 'email' ? '' : { current: '', new: '', confirm: '' }
-    });
-    setOtp(['', '', '', '']);
-    setOtpError('');
-  };
-
-  const handleSecurityInputSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setSecurityModal(prev => ({ ...prev, step: 'otp' }));
-    setTimeout(() => {
-      otpInputRefs.current[0]?.focus();
-    }, 100);
-  };
-
-  // OTP Logic
-  const handleOtpChange = (element: HTMLInputElement, index: number) => {
-    const value = element.value;
-    if (isNaN(Number(value))) return;
-
-    const newOtp = [...otp];
-    newOtp[index] = value.substring(value.length - 1);
-    setOtp(newOtp);
-
-    if (value !== '' && index < 3) {
-      otpInputRefs.current[index + 1]?.focus();
-    }
-    setOtpError('');
-  };
-
-  const handleOtpKeyDown = (e: React.KeyboardEvent<HTMLInputElement>, index: number) => {
-    if (e.key === "Backspace" && !otp[index] && index > 0) {
-      const newOtp = [...otp];
-      newOtp[index - 1] = "";
-      setOtp(newOtp);
-      otpInputRefs.current[index - 1]?.focus();
-    }
-  };
-
-  const verifyOtpAndSave = (e: React.FormEvent) => {
-    e.preventDefault();
-    const enteredOtp = otp.join('');
-
-    if (enteredOtp.length < 4) {
-      setOtpError('দয়া করে ৪ সংখ্যার কোড দিন');
-      return;
-    }
-
-    // Mock Verification Logic (use '1234')
-    if (enteredOtp === '1234') {
-      if (securityModal.type === 'email') {
-        setProfile(prev => ({ ...prev, email: securityModal.tempData }));
-        alert('Email updated successfully!');
-      } else {
-        alert('Password updated successfully!');
-      }
-      setSecurityModal({ isOpen: false, type: null, step: 'input', tempData: null });
-    } else {
-      setOtpError('ভুল কোড! আবার চেষ্টা করুন (Use 1234)');
-    }
-  };
-
-  const handleLogout = () => {
-    logout();
-    navigate('/');
-  };
-
-  // 4. Application Settings Handlers
-  const handleSupportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!supportIssue.trim()) return;
-    setIsSupportSubmitting(true);
+  async function perform(action: () => Promise<void>, success?: string) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setFeedback(null);
     try {
-      await addTicket({
-        name: profile.name,
-        email: profile.email,
-        issue: supportIssue,
+      await action();
+      if (success) setFeedback({ error: false, text: success });
+    } catch (err) {
+      setFeedback({ error: true, text: err instanceof Error ? err.message : t('সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।', 'Could not save. Please try again.') });
+    } finally {
+      locked.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function persist(updates: Partial<UserProfile>) {
+    const { error } = await updateProfile(updates);
+    if (error) throw new Error(typeof error === 'string' ? error : error.message);
+  }
+  const saved = t('সংরক্ষণ হয়েছে।', 'Saved.');
+  const save = (updates: Partial<UserProfile>) => void perform(() => persist(updates), saved);
+
+  async function upload(file: File | undefined, avatar: boolean) {
+    if (!file || !profile) return;
+    const slot = gallerySlot.current;
+    await perform(async () => {
+      const image = await readProfileImage(file);
+      if (avatar) await persist({ image });
+      else {
+        const gallery = [...(profile.gallery || [])];
+        gallery[slot] = image;
+        await persist({ gallery });
+      }
+    }, saved);
+  }
+
+  function locate() {
+    void perform(async () => {
+      if (!navigator.geolocation) throw new Error(t('এই ব্রাউজারে অবস্থান পাওয়া যাচ্ছে না।', 'Geolocation is unavailable.'));
+      const position = await new Promise<GeolocationPosition>((resolve, reject) =>
+        navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }));
+      await persist({
+        approximateLat: Number(position.coords.latitude.toFixed(2)),
+        approximateLng: Number(position.coords.longitude.toFixed(2))
       });
-      setIsSupportSubmitting(false);
-      setSupportIssue('');
-      setActiveModal(null);
-      alert('আপনার সমস্যাটি জমা দেওয়া হয়েছে। আমরা শীঘ্রই যোগাযোগ করবো।');
-    } catch (err) { alert(err instanceof Error ? err.message : 'Submission failed.'); setIsSupportSubmitting(false); }
-  };
+    }, saved);
+  }
 
-  const interestList = config.interests || [];
+  if (!isLoading && !profile && user) return <div role="alert" className="p-6">
+    {t('প্রোফাইল লোড করা যায়নি।', 'Could not load your profile.')}
+    <button className={button + ' ml-3'} disabled={busy} onClick={() => void perform(refreshProfile)}>{t('আবার চেষ্টা করুন', 'Retry')}</button>
+  </div>;
+  if (isLoading || !profile || !user) return <p role="status" className="p-6">{t('প্রোফাইল লোড হচ্ছে...', 'Loading profile...')}</p>;
+  const gallery = profile.gallery || [];
+  const hasLocation = profile.approximateLat != null && profile.approximateLng != null;
+  const dirtyDiscovery = discovery.maxDistance !== profile.maxDistance || discovery.minAge !== profile.minAge || discovery.maxAge !== profile.maxAge;
+  const options = Array.from(new Set([...(config.interests || []), ...interests]));
 
-  const settingsItems = [
-    {
-      icon: 'notifications',
-      label: 'Notifications',
-      color: 'bg-red-100 text-red-600',
-      action: () => setActiveModal('notifications')
-    },
-    {
-      icon: 'language',
-      label: 'Language',
-      value: language,
-      color: 'bg-blue-100 text-blue-600',
-      action: () => setActiveModal('language')
-    },
-    {
-      icon: 'lock',
-      label: 'Privacy Policy',
-      color: 'bg-gray-100 text-gray-600',
-      action: () => setActiveModal('privacy')
-    },
-    {
-      icon: 'help',
-      label: 'Help & Support',
-      color: 'bg-purple-100 text-purple-600',
-      action: () => setActiveModal('support')
-    },
-  ];
-
-  return (
-    <div className="flex flex-col h-full bg-gray-50 dark:bg-background-dark md:bg-white md:dark:bg-surface-dark overflow-y-auto no-scrollbar pb-20 relative">
-
-      {/* Hidden File Inputs */}
-      <input
-        type="file"
-        ref={fileInputRef}
-        onChange={handleImageUpload}
-        className="hidden"
-        accept="image/*"
-      />
-      <input
-        type="file"
-        ref={galleryInputRef}
-        onChange={handleGalleryFileChange}
-        className="hidden"
-        accept="image/*"
-      />
-
-      {/* --- MODALS --- */}
-
-      {/* Application Settings Modals */}
-      {activeModal === 'notifications' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in" onClick={() => setActiveModal(null)}>
-          <div className="bg-white dark:bg-surface-dark w-full max-w-sm rounded-2xl shadow-xl overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center">
-              <h3 className="font-bold text-lg text-gray-800 dark:text-white">Notification Settings</h3>
-              <button onClick={() => setActiveModal(null)}><span className="material-icons-round text-gray-400">close</span></button>
-            </div>
-            <div className="p-4 space-y-4">
-              {[
-                { key: 'push', label: 'Push Notifications', desc: 'Receive messages and match alerts' },
-                { key: 'email', label: 'Email Updates', desc: 'Get weekly digests and offers' },
-                { key: 'promo', label: 'Promotional', desc: 'Updates about new features' },
-              ].map(item => (
-                <div key={item.key} className="flex items-center justify-between">
-                  <div>
-                    <p className="font-bold text-gray-700 dark:text-gray-200">{item.label}</p>
-                    <p className="text-xs text-gray-500">{item.desc}</p>
-                  </div>
-                  <label className="relative inline-flex items-center cursor-pointer">
-                    <input
-                      type="checkbox"
-                      className="sr-only peer"
-                      checked={(notifSettings as any)[item.key]}
-                      onChange={(e) => setNotifSettings(prev => ({ ...prev, [item.key]: e.target.checked }))}
-                    />
-                    <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary"></div>
-                  </label>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeModal === 'language' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in" onClick={() => setActiveModal(null)}>
-          <div className="bg-white dark:bg-surface-dark w-full max-w-sm rounded-2xl shadow-xl overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center">
-              <h3 className="font-bold text-lg text-gray-800 dark:text-white">Language / ভাষা</h3>
-              <button onClick={() => setActiveModal(null)}><span className="material-icons-round text-gray-400">close</span></button>
-            </div>
-            <div className="p-4 space-y-2">
-              {['Bangla', 'English'].map(lang => (
-                <button
-                  key={lang}
-                  onClick={() => { setLanguage(lang); setActiveModal(null); }}
-                  className={`w-full flex items-center justify-between p-3 rounded-xl border ${language === lang ? 'border-primary bg-primary/5 text-primary' : 'border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300'}`}
-                >
-                  <span className="font-bold">{lang}</span>
-                  {language === lang && <span className="material-icons-round text-primary">check_circle</span>}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeModal === 'privacy' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in" onClick={() => setActiveModal(null)}>
-          <div className="bg-white dark:bg-surface-dark w-full max-w-md rounded-2xl shadow-xl overflow-hidden flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-              <h3 className="font-bold text-lg text-gray-800 dark:text-white">Privacy Policy</h3>
-              <button onClick={() => setActiveModal(null)}><span className="material-icons-round text-gray-400">close</span></button>
-            </div>
-            <div className="p-6 overflow-y-auto text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-              <p className="mb-4"><strong>Effective Date:</strong> October 2023</p>
-              <p className="mb-2">At <strong>{config.appName}</strong>, we value your privacy. This policy outlines how we handle your data.</p>
-              <ul className="list-disc pl-5 space-y-2 mb-4">
-                <li>We collect information you provide directly, such as your name, email, and profile details.</li>
-                <li>Your location data is used solely to find matches near you and is only shared if you enable it.</li>
-                <li>We do not sell your personal data to third parties.</li>
-                <li>Messages are end-to-end encrypted for your security.</li>
-              </ul>
-              <p>By using our service, you agree to the collection and use of information in accordance with this policy.</p>
-            </div>
-            <div className="p-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
-              <button onClick={() => setActiveModal(null)} className="w-full bg-primary text-white font-bold py-3 rounded-xl">I Understand</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeModal === 'support' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4 animate-fade-in" onClick={() => setActiveModal(null)}>
-          <div className="bg-white dark:bg-surface-dark w-full max-w-sm rounded-2xl shadow-xl overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-purple-50 dark:bg-purple-900/20">
-              <h3 className="font-bold text-lg text-purple-700 dark:text-purple-300 flex items-center gap-2">
-                <span className="material-icons-round">support_agent</span> Help & Support
-              </h3>
-              <button onClick={() => setActiveModal(null)}><span className="material-icons-round text-gray-400">close</span></button>
-            </div>
-            <div className="p-5">
-              <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-                কিভাবে আপনাকে সাহায্য করতে পারি? আপনার সমস্যা বা পরামর্শ নিচে লিখুন।
-              </p>
-              <form onSubmit={handleSupportSubmit}>
-                <textarea
-                  rows={4}
-                  className="w-full rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-purple-500 focus:border-purple-500 text-sm mb-4 resize-none dark:text-white"
-                  placeholder="আপনার বার্তা লিখুন..."
-                  value={supportIssue}
-                  onChange={(e) => setSupportIssue(e.target.value)}
-                  required
-                ></textarea>
-                <div className="flex gap-2">
-                  <a href={`mailto:${config.aboutPage?.contactEmail}`} className="flex-1 py-3 border border-gray-300 dark:border-gray-600 rounded-xl text-center text-sm font-bold text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700">
-                    Email Us
-                  </a>
-                  <button
-                    type="submit"
-                    disabled={isSupportSubmitting}
-                    className="flex-1 py-3 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-center text-sm font-bold shadow-lg disabled:opacity-70"
-                  >
-                    {isSupportSubmitting ? 'Sending...' : 'Send Message'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {isEditing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-6 animate-fade-in">
-          <div className="bg-white dark:bg-surface-dark w-full max-w-sm rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 overflow-hidden flex flex-col h-[85vh]">
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50 flex-shrink-0">
-              <h3 className="font-bold text-lg text-gray-800 dark:text-white">Edit Profile</h3>
-              <button onClick={() => setIsEditing(false)} className="text-gray-400 hover:text-red-500 transition-colors">
-                <span className="material-icons-round">close</span>
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveProfile} className="p-5 space-y-4 overflow-y-auto flex-1">
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Name</label>
-                <input
-                  type="text"
-                  value={editForm.name}
-                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                  className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Age</label>
-                <input
-                  type="number"
-                  value={editForm.age}
-                  onChange={(e) => setEditForm({ ...editForm, age: parseInt(e.target.value) })}
-                  className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Education</label>
-                <input
-                  type="text"
-                  value={editForm.education || ''}
-                  onChange={(e) => setEditForm({ ...editForm, education: e.target.value })}
-                  className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200"
-                  placeholder="University or College"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Bio / Job Title</label>
-                <textarea
-                  rows={3}
-                  value={editForm.bio}
-                  onChange={(e) => setEditForm({ ...editForm, bio: e.target.value })}
-                  className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200 resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Interests ({editForm.interests.length}/5)</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {interestList.map(interest => (
-                    <button
-                      key={interest}
-                      type="button"
-                      onClick={() => toggleEditInterest(interest)}
-                      className={`p-2 rounded-lg border text-xs font-bold transition-all ${editForm.interests.includes(interest)
-                          ? 'bg-primary text-white border-primary shadow-md'
-                          : 'bg-white dark:bg-gray-800 text-gray-500 dark:text-gray-400 border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-700'
-                        }`}
-                    >
-                      {interest}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </form>
-
-            <div className="p-4 border-t border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50 flex-shrink-0">
-              <button
-                onClick={handleSaveProfile}
-                className="w-full bg-primary hover:bg-primary-dark text-white font-bold py-3 rounded-xl shadow-lg shadow-primary/30 transition-all active:scale-95"
-              >
-                Save Changes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {securityModal.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-6 animate-fade-in">
-          <div className="bg-white dark:bg-surface-dark w-full max-w-sm rounded-2xl shadow-2xl border border-gray-100 dark:border-gray-700 overflow-hidden flex flex-col">
-            <div className="p-4 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center bg-gray-50 dark:bg-gray-800/50">
-              <h3 className="font-bold text-lg text-gray-800 dark:text-white">
-                {securityModal.step === 'input'
-                  ? (securityModal.type === 'email' ? 'Change Email' : 'Change Password')
-                  : 'Verification'}
-              </h3>
-              <button onClick={() => setSecurityModal({ ...securityModal, isOpen: false })} className="text-gray-400 hover:text-red-500 transition-colors">
-                <span className="material-icons-round">close</span>
-              </button>
-            </div>
-
-            <div className="p-5">
-              {/* STEP 1: INPUT */}
-              {securityModal.step === 'input' && (
-                <form onSubmit={handleSecurityInputSubmit} className="space-y-4">
-                  {securityModal.type === 'email' ? (
-                    <div>
-                      <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">New Email Address</label>
-                      <input
-                        type="email"
-                        required
-                        className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200"
-                        placeholder="new@email.com"
-                        value={securityModal.tempData as string}
-                        onChange={(e) => setSecurityModal({ ...securityModal, tempData: e.target.value })}
-                      />
-                      <p className="text-xs text-gray-400 mt-2">We will send an OTP to <b>{profile.email}</b> to verify this change.</p>
-                    </div>
-                  ) : (
-                    <>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Current Password</label>
-                        <input
-                          type="password" required
-                          className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200"
-                          value={(securityModal.tempData as any).current}
-                          onChange={(e) => setSecurityModal({ ...securityModal, tempData: { ...securityModal.tempData, current: e.target.value } })}
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">New Password</label>
-                        <input
-                          type="password" required
-                          className="w-full text-sm rounded-xl border-gray-300 dark:bg-gray-800 dark:border-gray-700 focus:ring-2 focus:ring-primary/20 focus:border-primary text-gray-800 dark:text-gray-200"
-                          value={(securityModal.tempData as any).new}
-                          onChange={(e) => setSecurityModal({ ...securityModal, tempData: { ...securityModal.tempData, new: e.target.value } })}
-                        />
-                      </div>
-                      <p className="text-xs text-gray-400 mt-1">For security, we will verify via OTP sent to your email.</p>
-                    </>
-                  )}
-                  <button type="submit" className="w-full bg-primary hover:bg-primary-dark text-white font-bold py-3 rounded-xl shadow-lg mt-2">
-                    Send Verification Code
-                  </button>
-                </form>
-              )}
-
-              {/* STEP 2: OTP */}
-              {securityModal.step === 'otp' && (
-                <form onSubmit={verifyOtpAndSave} className="space-y-6 text-center">
-                  <div>
-                    <p className="text-sm text-gray-500 dark:text-gray-300 mb-4">
-                      We sent a 4-digit code to <br /><span className="font-bold text-gray-800 dark:text-white">{profile.email}</span>
-                    </p>
-                    <div className="flex justify-center gap-3">
-                      {otp.map((digit, index) => (
-                        <input
-                          key={index}
-                          ref={(el) => { otpInputRefs.current[index] = el; }}
-                          type="text"
-                          inputMode="numeric"
-                          maxLength={1}
-                          value={digit}
-                          onChange={(e) => handleOtpChange(e.target, index)}
-                          onKeyDown={(e) => handleOtpKeyDown(e, index)}
-                          className="w-12 h-12 border-2 border-gray-200 dark:border-gray-600 rounded-xl text-center text-xl font-bold text-gray-800 dark:text-white bg-gray-50 dark:bg-gray-800 focus:border-primary focus:ring-0 outline-none transition-all"
-                        />
-                      ))}
-                    </div>
-                    {otpError && <p className="text-red-500 text-xs mt-2 font-bold animate-pulse">{otpError}</p>}
-                  </div>
-                  <button type="submit" className="w-full bg-green-500 hover:bg-green-600 text-white font-bold py-3 rounded-xl shadow-lg">
-                    Verify & Update
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-
-      {/* --- HEADER PROFILE SECTION --- */}
-      <div className="relative bg-white dark:bg-surface-dark pb-8 md:rounded-b-[2.5rem] rounded-b-[2.5rem] shadow-sm mb-6">
-        <div className="absolute top-0 w-full h-32 bg-gradient-to-r from-primary to-orange-400 opacity-90 rounded-b-[50%] scale-x-150"></div>
-
-        <div className="relative flex flex-col items-center pt-12 px-4">
-          <div className="relative mb-4 group">
-            <div className="w-28 h-28 p-1 bg-white dark:bg-surface-dark rounded-full shadow-xl relative overflow-visible">
-              <img
-                src={profile.image}
-                alt="My Profile"
-                className="w-full h-full rounded-full object-cover"
-              />
-              <div className="absolute bottom-0 right-0 transform translate-x-2 translate-y-1">
-                <button
-                  onClick={triggerFileInput}
-                  className="bg-primary text-white p-2 rounded-full shadow-lg border-2 border-white dark:border-surface-dark hover:scale-110 transition-transform cursor-pointer"
-                  title="Change Profile Picture"
-                >
-                  <span className="material-icons-round text-lg">add_a_photo</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={handleEditClick}
-            className="mb-2 bg-white dark:bg-surface-dark/80 text-gray-500 dark:text-gray-300 px-4 py-1.5 rounded-full shadow-sm border border-gray-100 dark:border-gray-700 text-xs font-bold flex items-center gap-1 backdrop-blur-sm hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
-          >
-            <span className="material-icons-round text-sm">edit</span> Edit Info
-          </button>
-
-          <h1 className="text-2xl font-bold font-display text-gray-800 dark:text-white flex items-center gap-2 mt-2">
-            {profile.name}, {profile.age}
-            <span className="material-icons-round text-blue-500 text-lg" title="Verified">verified</span>
-          </h1>
-          {profile.education && (
-            <p className="text-gray-600 dark:text-gray-300 text-sm font-medium flex items-center gap-1 mt-1">
-              <span className="material-icons-round text-sm">school</span> {profile.education}
-            </p>
-          )}
-          <p className="text-gray-500 dark:text-gray-400 font-medium text-sm mb-1">{profile.email}</p>
-          <p className="text-gray-500 dark:text-gray-400 font-medium mb-2">{profile.bio}</p>
-
-          <div className="flex flex-wrap gap-2 justify-center items-center mb-4 px-4 relative">
-            {profile.interests.map((tag, i) => (
-              <span key={i} className="px-3 py-1 bg-gray-100 dark:bg-white/10 rounded-full text-xs font-bold text-gray-600 dark:text-gray-300">
-                {tag}
-              </span>
-            ))}
-            <button
-              onClick={handleEditClick}
-              className="w-6 h-6 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-gray-500 hover:bg-primary hover:text-white transition-colors"
-              title="Edit Interests"
-            >
-              <span className="material-icons-round text-[14px]">edit</span>
-            </button>
-          </div>
-
-          <ProfileStats completion={authProfile?.completion} />
-        </div>
-
-        {/* Premium Banner */}
-        <Link to="/app/premium">
-          <div className="mx-6 mt-6 bg-gradient-to-r from-gray-900 to-gray-700 dark:from-yellow-400 dark:to-orange-500 rounded-2xl p-4 flex items-center justify-between shadow-lg transform hover:scale-[1.02] transition-transform cursor-pointer group relative overflow-hidden">
-            <div className="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="text-white dark:text-black z-10">
-              <h3 className="font-bold font-display text-lg flex items-center gap-2">
-                <span className="material-icons-round text-yellow-400 dark:text-black">star</span>
-                তলে তলে চলে গোল্ড
-              </h3>
-              <p className="text-xs opacity-80 group-hover:opacity-100 transition-opacity">আনলিমিটেড লাইক ও আরও অনেক কিছু!</p>
-            </div>
-            <button className="bg-white dark:bg-black text-gray-900 dark:text-white px-4 py-2 rounded-full text-xs font-bold z-10">আপগ্রেড</button>
-          </div>
-        </Link>
+  return <div lang={english ? 'en' : 'bn'} className="h-full overflow-y-auto bg-gray-50 dark:bg-background-dark text-gray-900 dark:text-gray-100 pb-12"
+    style={{ fontFamily: '"Noto Sans Bengali Variable", "Hind Siliguri", sans-serif' }}>
+    <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-6">
+      <div aria-live="polite" className="sticky top-0 z-40">
+        {feedback && <div role={feedback.error ? 'alert' : 'status'} className={'rounded-xl p-3 shadow-md ' + (feedback.error ? 'bg-red-100 text-red-800' : 'bg-green-100 text-green-900')}>
+          {feedback.text}
+          <button aria-label={t('বন্ধ করুন', 'Dismiss')} className="float-right ml-3" onClick={() => setFeedback(null)}>×</button>
+        </div>}
+        {busy && <p role="status" className="p-2 bg-white dark:bg-gray-800 rounded-xl">{t('সংরক্ষণ হচ্ছে...', 'Saving...')}</p>}
       </div>
 
-      {/* --- CONTENT SECTION --- */}
-      <div className="px-6 pb-6 max-w-5xl mx-auto w-full flex flex-col gap-6">
+      <section className={card + ' text-center'}>
+        <div className="flex justify-center">
+          <img src={profile.image || DEFAULT_AVATAR} alt={t('আমার প্রোফাইল ছবি', 'My Profile')} className="w-28 h-28 object-cover rounded-full border-4 border-primary/20" />
+        </div>
+        <div className="flex justify-center gap-2">
+          <button className={secondary} disabled={busy} onClick={() => avatarInput.current?.click()}>{t('ছবি পরিবর্তন', 'Change photo')}</button>
+          {profile.image !== DEFAULT_AVATAR && <button className={secondary} disabled={busy} onClick={() => setRemovePhoto('avatar')}>{t('ছবি সরান', 'Remove photo')}</button>}
+        </div>
+        <input ref={avatarInput} aria-label="Profile photo file" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={e => {
+          const file = e.target.files?.[0]; e.target.value = ''; void upload(file, true);
+        }} />
+        <h1 className="text-2xl font-bold">
+          {profile.name}{profile.age >= 18 ? ', ' + profile.age : ''}
+          {profile.isVerified && <span className="material-icons-round text-blue-500 ml-2 align-middle" title={t('যাচাইকৃত', 'Verified')}>verified</span>}
+        </h1>
+        <p className="text-gray-500 break-all">{user.email}</p>
+        {profile.education && <p>{profile.education}</p>}
+        {profile.bio && <p className="whitespace-pre-wrap break-words">{profile.bio}</p>}
+        <div className="flex flex-wrap justify-center gap-2">{profile.interests?.map(item => <span className="rounded-full bg-primary/10 px-3 py-1 text-sm" key={item}>{item}</span>)}</div>
+        <button className={button} disabled={busy} onClick={() => { setInterests(profile.interests || []); setEditing(true); setFeedback(null); }}>{t('তথ্য ও আগ্রহ সম্পাদনা', 'Edit Info & Interests')}</button>
+        <div className="flex justify-center"><ProfileStats completion={profile.completion} english={english} /></div>
+        <p className="text-xs text-gray-500">{t('সম্পূর্ণতা নির্ধারণে নাম, বয়স, নিজের ছবি, শিক্ষা, বায়ো ও আগ্রহ গণনা হয়। লাইক হলো অপেক্ষমাণ ইনকামিং অনুরোধ।', 'Completion counts name, age, your photo, education, bio and interests. Likes are pending incoming requests.')}</p>
+      </section>
 
-        {/* --- Photo Gallery Section --- */}
-        <section>
-          <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 ml-1 flex items-center justify-between">
-            <div>
-              My Gallery <span className="text-[10px] font-normal text-gray-400 normal-case ml-1">(Optional)</span>
+      <section className={card}>
+        <h2 className="text-lg font-bold">{t('আমার গ্যালারি', 'My Gallery')} <span className="text-sm font-normal text-gray-500">{gallery.length}/4</span></h2>
+        <p className="text-sm text-gray-500">{t('সর্বোচ্চ ৪টি ছবি। JPG, PNG বা WebP, প্রতি ফাইল সর্বোচ্চ ৮ MB।', 'Up to 4 photos. JPG, PNG or WebP, up to 8 MB per file.')}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {gallery.map((image, index) => <div key={index} className="space-y-2">
+            <img src={image} className="aspect-square w-full object-cover rounded-xl" alt={t('গ্যালারির ছবি', 'Gallery photo') + ' ' + (index + 1)} />
+            <div className="flex gap-2 text-sm">
+              <button disabled={busy} className="text-primary" onClick={() => { gallerySlot.current = index; galleryInput.current?.click(); }}>{t('বদলান', 'Replace')}</button>
+              <button disabled={busy} className="text-red-500" onClick={() => setRemovePhoto(index)}>{t('সরান', 'Remove')}</button>
             </div>
-            <span className="text-xs font-normal text-gray-400">{profile.gallery.length} / 4</span>
-          </h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {[0, 1, 2, 3].map(i => {
-              const img = profile.gallery[i];
-              // Logic: Render item if it exists OR if it's the next available slot
-              const isNextSlot = i === profile.gallery.length;
-              const canInteract = img || isNextSlot;
+          </div>)}
+          {gallery.length < 4 && <button disabled={busy} className="aspect-square border-2 border-dashed border-primary/40 rounded-xl text-primary" onClick={() => {
+            gallerySlot.current = gallery.length; galleryInput.current?.click();
+          }}>{t('ছবি যোগ করুন', 'Add Photo')}</button>}
+        </div>
+        <input ref={galleryInput} aria-label="Gallery photo file" hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
+          const file = e.target.files?.[0]; e.target.value = ''; void upload(file, false);
+        }} />
+      </section>
 
-              if (!canInteract) return (
-                <div key={i} className="aspect-square bg-gray-100 dark:bg-surface-dark border-2 border-dashed border-gray-200 dark:border-gray-700 rounded-2xl flex items-center justify-center opacity-40 cursor-not-allowed">
-                  <span className="material-icons-round text-gray-300 dark:text-gray-600 text-2xl">photo_library</span>
-                </div>
-              );
-
-              return (
-                <div
-                  key={i}
-                  onClick={() => handleGalleryClick(i)}
-                  className={`aspect-square relative rounded-2xl overflow-hidden cursor-pointer group shadow-sm hover:shadow-md transition-all ${!img ? 'bg-white dark:bg-surface-dark border-2 border-dashed border-primary/30 hover:bg-primary/5 flex items-center justify-center' : ''
-                    }`}
-                >
-                  {img ? (
-                    <>
-                      <img src={img} alt={`Gallery ${i}`} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
-                      <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-[1px] z-10">
-                        <div className="bg-white/20 p-2 rounded-full backdrop-blur-md">
-                          <span className="material-icons-round text-white text-2xl">cached</span>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={(e) => removeGalleryImage(e, i)}
-                        className="absolute top-2 right-2 bg-red-500 text-white rounded-full p-1.5 shadow-lg hover:bg-red-600 hover:scale-110 transition-all z-20 flex items-center justify-center pointer-events-auto"
-                        title="Remove photo"
-                      >
-                        <span className="material-icons-round text-[14px]">close</span>
-                      </button>
-                    </>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-primary gap-1">
-                      <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center group-hover:scale-110 transition-transform">
-                        <span className="material-icons-round text-2xl">add</span>
-                      </div>
-                      <span className="text-xs font-bold">Add Photo</span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Responsive Grid for Settings */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-          {/* Discovery Settings */}
-          <section>
-            <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 ml-1">Discovery Settings</h3>
-            <div className="bg-white dark:bg-surface-dark rounded-2xl shadow-sm p-5 space-y-6 border border-gray-100 dark:border-gray-700 h-full">
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-gray-700 dark:text-gray-200 font-medium">Maximum Distance</label>
-                  <span className="text-primary font-bold">{distance} km</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="100"
-                  value={distance}
-                  onChange={(e) => setDistance(parseInt(e.target.value))}
-                  className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-primary"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-gray-700 dark:text-gray-200 font-medium">Age Range</label>
-                  <span className="text-primary font-bold">{ageRange[0]} - {ageRange[1]}</span>
-                </div>
-
-                {/* Functional Dual Slider */}
-                <div className="relative h-6 flex items-center" ref={sliderRef}>
-                  {/* Track Background */}
-                  <div className="absolute w-full h-2 bg-gray-200 dark:bg-gray-700 rounded-full"></div>
-
-                  {/* Active Track */}
-                  <div
-                    className="absolute h-2 bg-primary rounded-full"
-                    style={{
-                      left: `${minPos}%`,
-                      right: `${100 - maxPos}%`
-                    }}
-                  ></div>
-
-                  {/* Left Thumb */}
-                  <div
-                    className="absolute w-5 h-5 bg-white border-2 border-primary rounded-full shadow-md cursor-grab active:cursor-grabbing hover:scale-110 transition-transform z-10"
-                    style={{ left: `calc(${minPos}% - 10px)` }}
-                    onMouseDown={() => setIsDragging('min')}
-                    onTouchStart={() => setIsDragging('min')}
-                  ></div>
-
-                  {/* Right Thumb */}
-                  <div
-                    className="absolute w-5 h-5 bg-white border-2 border-primary rounded-full shadow-md cursor-grab active:cursor-grabbing hover:scale-110 transition-transform z-10"
-                    style={{ left: `calc(${maxPos}% - 10px)` }}
-                    onMouseDown={() => setIsDragging('max')}
-                    onTouchStart={() => setIsDragging('max')}
-                  ></div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <span className="text-gray-700 dark:text-gray-200 font-medium">Show me on {config.appName}</span>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" defaultChecked className="sr-only peer" />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
-                </label>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-gray-700 mt-2">
-                <div>
-                  <span className="text-gray-700 dark:text-gray-200 font-medium block">Activity Status</span>
-                  <span className="text-xs text-gray-400">Show when you're active</span>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={showActivityStatus}
-                    onChange={(e) => setShowActivityStatus(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
-                </label>
-              </div>
-
-              <div className="flex items-center justify-between pt-2 border-t border-gray-100 dark:border-gray-700 mt-2">
-                <div>
-                  <span className="text-gray-700 dark:text-gray-200 font-medium block">Show Location</span>
-                  <span className="text-xs text-gray-400">List Rajshahi as my city for other members</span>
-                </div>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input
-                    type="checkbox"
-                    disabled={savingLocation} checked={authProfile?.shareCity ?? false}
-                    onChange={async e => {
-                      setSavingLocation(true);
-                      const { error } = await updateProfile({ shareCity: e.target.checked });
-                      setSavingLocation(false);
-                      if (error) alert('Could not save location preference.');
-                    }}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none rounded-full peer dark:bg-gray-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-green-500"></div>
-                </label>
-              </div>
+      <section className={card}>
+        <h2 className="text-lg font-bold">{t('ডিসকভারি সেটিংস', 'Discovery Settings')}</h2>
+        <form className="space-y-4" onSubmit={e => { e.preventDefault(); save(discovery); }}>
+          <fieldset disabled={busy} className="space-y-4">
+            <label className="block">{t('সর্বোচ্চ আনুমানিক দূরত্ব', 'Maximum approximate distance')} — {discovery.maxDistance} km
+              <input type="range" min="1" max="100" aria-label="Maximum Distance" className="block w-full accent-primary mt-3" value={discovery.maxDistance} onChange={e => setDiscovery({ ...discovery, maxDistance: Number(e.target.value) })} />
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label>{t('সর্বনিম্ন বয়স', 'Minimum age')}<input className={input} aria-label="Minimum age" type="number" min={18} max={discovery.maxAge} required value={discovery.minAge} onChange={e => setDiscovery({ ...discovery, minAge: Number(e.target.value) })} /></label>
+              <label>{t('সর্বোচ্চ বয়স', 'Maximum age')}<input className={input} aria-label="Maximum age" type="number" min={discovery.minAge} max={100} required value={discovery.maxAge} onChange={e => setDiscovery({ ...discovery, maxAge: Number(e.target.value) })} /></label>
             </div>
-          </section>
-
-          {/* Account & App Settings Grouped for Desktop */}
-          <div className="space-y-6">
-            {/* Account Security */}
-            <section>
-              <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 ml-1">Account Security</h3>
-              <div className="bg-white dark:bg-surface-dark rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-                <div
-                  onClick={() => openSecurityModal('email')}
-                  className="flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer border-b border-gray-100 dark:border-gray-700"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-blue-100 text-blue-600">
-                      <span className="material-icons-round text-xl">email</span>
-                    </div>
-                    <div>
-                      <span className="text-gray-700 dark:text-gray-200 font-medium block">Change Email</span>
-                      <span className="text-xs text-gray-400">{profile.email}</span>
-                    </div>
-                  </div>
-                  <span className="material-icons-round text-xl text-gray-400">chevron_right</span>
-                </div>
-
-                <div
-                  onClick={() => openSecurityModal('password')}
-                  className="flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="p-2 rounded-lg bg-orange-100 text-orange-600">
-                      <span className="material-icons-round text-xl">vpn_key</span>
-                    </div>
-                    <span className="text-gray-700 dark:text-gray-200 font-medium">Change Password</span>
-                  </div>
-                  <span className="material-icons-round text-xl text-gray-400">chevron_right</span>
-                </div>
-              </div>
-            </section>
-
-            {/* App Settings */}
-            <section>
-              <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 ml-1">Application</h3>
-              <div className="bg-white dark:bg-surface-dark rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
-                {settingsItems.map((item, idx) => (
-                  <div key={idx} onClick={item.action} className="flex items-center justify-between p-4 hover:bg-gray-50 dark:hover:bg-gray-800/50 cursor-pointer border-b border-gray-100 dark:border-gray-700 last:border-0">
-                    <div className="flex items-center gap-3">
-                      <div className={`p-2 rounded-lg ${item.color}`}>
-                        <span className="material-icons-round text-xl">{item.icon}</span>
-                      </div>
-                      <span className="text-gray-700 dark:text-gray-200 font-medium">{item.label}</span>
-                    </div>
-                    <div className="flex items-center text-gray-400">
-                      {item.value && <span className="mr-2 text-sm">{item.value}</span>}
-                      <span className="material-icons-round text-xl">chevron_right</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          </div>
+            <p className="text-sm text-gray-500">{hasLocation
+              ? t('দূরত্ব আনুমানিক অবস্থান থেকে গণনা হয়। নির্বাচিত সীমায় অবস্থান শেয়ার করা প্রোফাইলগুলো দেখাবে।', 'Distance uses approximate locations. Profiles sharing a location within your limit will appear.')
+              : t('বয়সের ফিল্টার চালু আছে। দূরত্বের ফিল্টার চালু করতে নিচের অবস্থান সেট করুন।', 'Age filtering is active. Set your location below to enable the distance filter.')}</p>
+            <button className={button} type="submit" disabled={busy || !dirtyDiscovery}>{t('ডিসকভারি সংরক্ষণ', 'Save discovery settings')}</button>
+          </fieldset>
+        </form>
+        <div className="flex flex-wrap gap-2">
+          <button className={secondary} disabled={busy} onClick={locate}>{hasLocation ? t('অবস্থান আপডেট', 'Update location') : t('আমার অবস্থান সেট করুন', 'Set my location')}</button>
+          {hasLocation && <button className={secondary} disabled={busy} onClick={() => save({ approximateLat: null, approximateLng: null, shareCity: false })}>{t('অবস্থান সরান', 'Clear location')}</button>}
         </div>
+        <p className="text-xs text-gray-500">{t('অনুমতি দিলে শুধু আনুমানিক অবস্থান সংরক্ষণ হবে। শেয়ারিং চালু করলে অন্য সদস্যরা আনুমানিক অবস্থান দেখতে পারবেন।', 'With permission, only an approximate location is saved. Enabling sharing lets other members see this approximate location.')}</p>
+        <Toggle label={t('ডিসকভারিতে আমাকে দেখান', 'Show me in Discover')} hint={t('বন্ধ করলে নতুন সদস্যরা খুঁজে পাবেন না। আগের ম্যাচের চ্যাট চালু থাকবে।', 'Turning this off hides you from new members. Existing matches can still chat.')} checked={profile.discoveryVisible ?? true} disabled={busy} onChange={checked => save({ discoveryVisible: checked })} />
+        <Toggle label={t('অ্যাক্টিভিটি স্ট্যাটাস', 'Activity Status')} hint={t('সাম্প্রতিক অ্যাপ ব্যবহারের সময় দেখান।', 'Share your recent app activity.')} checked={profile.showActivity ?? true} disabled={busy} onChange={checked => save({ showActivity: checked })} />
+        <Toggle label={t('অবস্থান শেয়ার করুন', 'Show Location')} hint={t('রাজশাহী শহরের নাম এবং সেট করা আনুমানিক অবস্থান প্রকাশ করে।', 'Shares Rajshahi as your city and your saved approximate location.')} checked={profile.shareCity ?? false} disabled={busy} onChange={checked => save({ shareCity: checked })} />
+      </section>
 
-        {/* Spacer for button */}
-        <div className="mt-6">
-          <button
-            onClick={handleLogout}
-            className="w-full py-4 text-red-500 font-bold bg-white dark:bg-surface-dark rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 hover:bg-red-50 dark:hover:bg-red-900/10 transition-colors"
-          >
-            Log Out
-          </button>
+      <section className={card}>
+        <h2 className="text-lg font-bold">{t('অ্যাকাউন্ট নিরাপত্তা', 'Account Security')}</h2>
+        <div className="flex flex-wrap gap-3">
+          <button className={secondary} disabled={busy} onClick={() => { setSecurity('email'); setFeedback(null); }}>{t('ইমেইল পরিবর্তন', 'Change Email')}</button>
+          <button className={secondary} disabled={busy} onClick={() => { setSecurity('password'); setFeedback(null); }}>{t('পাসওয়ার্ড পরিবর্তন', 'Change Password')}</button>
+          <Link className={secondary} to="/forgot-password">{t('পাসওয়ার্ড ভুলে গেছেন?', 'Forgot Password?')}</Link>
         </div>
+      </section>
 
-        <div className="flex flex-col items-center justify-center pb-6 opacity-50">
-          <div className="flex items-center gap-1 mb-1">
-            {config.brandingIcon ? (
-              <img src={config.brandingIcon} alt="Logo" className="w-4 h-4 object-contain grayscale opacity-70" />
-            ) : (
-              <span className="material-icons-round text-primary text-sm grayscale opacity-70">favorite</span>
-            )}
-            <span className="font-display font-bold text-gray-600 dark:text-gray-400">{config.appName}</span>
-          </div>
-          <p className="text-xs text-gray-400">Version 1.0.2 (Rajshahi Build)</p>
-        </div>
-      </div>
+      <section className={card}>
+        <h2 className="text-lg font-bold">{t('অ্যাপ সেটিংস', 'Application')}</h2>
+        <label className="block">{t('ভাষা', 'Language')}
+          <select className={input} aria-label="Language" value={profile.language || 'bn'} disabled={busy} onChange={e => save({ language: e.target.value as 'bn' | 'en' })}>
+            <option value="bn">বাংলা</option><option value="en">English</option>
+          </select>
+        </label>
+        <p className="text-sm text-gray-500">{t('এই ভাষা My Profile ও অ্যাপের নেভিগেশনে ব্যবহৃত হবে।', 'This language applies to My Profile and app navigation.')}</p>
+        <h3 className="font-semibold">{t('নোটিফিকেশন', 'Notifications')}</h3>
+        <Toggle label={t('ব্রাউজার নোটিফিকেশন', 'Browser notifications')} hint={t('অ্যাপ খোলা থাকলে নতুন মেসেজ, লাইক ও ম্যাচের খবর পাবেন।', 'Alerts for messages, likes and matches while the app is open.')}
+          checked={profile.notifyBrowser ?? false} disabled={busy || permission === 'unsupported'} onChange={checked => void perform(async () => {
+            if (checked) {
+              const granted = await Notification.requestPermission(); setPermission(granted);
+              if (granted !== 'granted') throw new Error(t('ব্রাউজারের নোটিফিকেশন অনুমতি পাওয়া যায়নি।', 'Browser notification permission was not granted.'));
+            }
+            await persist({ notifyBrowser: checked });
+          }, saved)} />
+        {permission !== 'granted' && <p className="text-xs text-gray-500">{t('এই ব্রাউজারে নোটিফিকেশন অনুমতি চালু থাকতে হবে।', 'Notification permission must be enabled in this browser.')}</p>}
+        <Toggle label={t('ইমেইল আপডেট', 'Email updates')} hint={t('ইমেইল নোটিফিকেশন সার্ভিস যুক্ত হলে চালু হবে। পাসওয়ার্ড রিসেটের ইমেইল চালু আছে।', 'Available after an email notification service is connected. Password reset emails are available.')}
+          checked={false} disabled onChange={() => {}} />
+        <Toggle label={t('নতুন ফিচারের ঘোষণা', 'Feature announcements')} hint={t('অ্যাপের ঘোষণা ও ব্রাউজার নোটিফিকেশনে নতুন ফিচারের খবর দেখান।', 'Show feature announcements in the app and browser alerts.')}
+          checked={profile.notifyPromo ?? false} disabled={busy} onChange={checked => save({ notifyPromo: checked })} />
+        {profile.notifyPromo && config.globalAnnouncement && <p className="rounded-xl bg-primary/10 p-3">{config.globalAnnouncement}</p>}
+        <button className="text-primary underline" onClick={() => setPrivacy(true)}>{t('গোপনীয়তা নীতি', 'Privacy Policy')}</button>
+      </section>
+
+      <section className={card}>
+        <h2 className="text-lg font-bold">{t('সহায়তা ও যোগাযোগ', 'Help & Support')}</h2>
+        <form className="space-y-3" onSubmit={e => {
+          e.preventDefault();
+          const form = e.currentTarget;
+          const issue = String(new FormData(form).get('issue')).trim();
+          if (!issue) return;
+          void perform(async () => {
+            await addTicket({ name: profile.name, email: user.email || '', issue });
+            form.reset();
+          }, t('আপনার বার্তা জমা হয়েছে।', 'Your message has been submitted.'));
+        }}>
+          <label className="block">{t('আপনার বার্তা', 'Your message')}<textarea className={input} name="issue" rows={4} required maxLength={3000} disabled={busy} /></label>
+          <button className={button} disabled={busy}>{t('বার্তা পাঠান', 'Send Message')}</button>
+        </form>
+        {config.aboutPage?.contactEmail && <a className="text-primary underline" href={'mailto:' + config.aboutPage.contactEmail}>{t('ইমেইলে যোগাযোগ', 'Email Us')}</a>}
+      </section>
+
+      <Link className={card + ' block text-primary font-semibold'} to="/app/premium">{t('প্রিমিয়াম প্ল্যান দেখুন', 'View Premium plans')}</Link>
+      <button className={secondary + ' w-full text-red-500'} disabled={busy} onClick={() => void perform(async () => {
+        await logout(); navigate('/', { replace: true });
+      })}>{t('লগ আউট', 'Log Out')}</button>
     </div>
-  );
-};
 
-export default ProfileView;
+    {(editing || security || privacy || removePhoto !== null) && <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" role="presentation">
+      <div role="dialog" aria-modal="true" aria-label={editing ? 'Edit Profile' : security === 'email' ? 'Change Email' : security === 'password' ? 'Change Password' : privacy ? 'Privacy Policy' : 'Remove photo'}
+        className="w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white dark:bg-gray-900 rounded-2xl p-5 space-y-4">
+        <button className="float-right text-xl" aria-label={t('বন্ধ করুন', 'Close')} disabled={busy} onClick={() => { setEditing(false); setSecurity(null); setPrivacy(false); setRemovePhoto(null); }}>×</button>
+        {feedback?.error && <p role="alert" className="text-red-500">{feedback.text}</p>}
+        {editing && <>
+          <h2 className="font-bold text-xl">{t('প্রোফাইল সম্পাদনা', 'Edit Profile')}</h2>
+          <form className="space-y-4" onSubmit={e => {
+            e.preventDefault();
+            const fields = new FormData(e.currentTarget);
+            void perform(async () => {
+              await persist({ name: String(fields.get('name')).trim(), age: Number(fields.get('age')),
+                education: String(fields.get('education')).trim(), bio: String(fields.get('bio')).trim(), interests });
+              setEditing(false);
+            }, saved);
+          }}>
+            <fieldset disabled={busy} className="space-y-4">
+              <label className="block">{t('নাম', 'Name')}<input className={input} name="name" required maxLength={100} pattern=".*\S.*" defaultValue={profile.name} /></label>
+              <label className="block">{t('বয়স', 'Age')}<input className={input} name="age" type="number" required min={18} max={100} defaultValue={profile.age || ''} /></label>
+              <label className="block">{t('শিক্ষা', 'Education')}<input className={input} name="education" maxLength={200} defaultValue={profile.education || ''} /></label>
+              <label className="block">{t('নিজের সম্পর্কে', 'Bio')}<textarea className={input} name="bio" rows={3} maxLength={1000} defaultValue={profile.bio} /></label>
+              <p>{t('আগ্রহ', 'Interests')} ({interests.length}/5)</p>
+              <div className="grid grid-cols-2 gap-2">{options.map(item => <button key={item} type="button" aria-pressed={interests.includes(item)} disabled={!interests.includes(item) && interests.length >= 5}
+                className={'rounded-lg border p-2 text-sm ' + (interests.includes(item) ? 'bg-primary text-white' : 'border-gray-300 dark:border-gray-600')}
+                onClick={() => setInterests(old => old.includes(item) ? old.filter(i => i !== item) : [...old, item])}>{item}</button>)}</div>
+              <button className={button} type="submit">{t('পরিবর্তন সংরক্ষণ', 'Save Changes')}</button>
+            </fieldset>
+          </form>
+        </>}
+        {security && <>
+          <h2 className="font-bold text-xl">{security === 'email' ? t('ইমেইল পরিবর্তন', 'Change Email') : t('পাসওয়ার্ড পরিবর্তন', 'Change Password')}</h2>
+          <form className="space-y-4" onSubmit={e => {
+            e.preventDefault();
+            const fields = new FormData(e.currentTarget);
+            void perform(async () => {
+              if (security === 'email') {
+                const { error } = await supabase.auth.updateUser({ email: String(fields.get('email')).trim() }, { emailRedirectTo: window.location.origin + '/' });
+                if (error) throw error;
+                setSecurity(null);
+                setFeedback({ error: false, text: t('Supabase-এর নিশ্চিতকরণ ইমেইলের নির্দেশনা অনুসরণ করুন। যাচাই শেষ হলে নতুন ইমেইল দেখাবে।', 'Follow the Supabase confirmation emails. Your email changes after confirmation.') });
+              } else {
+                const password = String(fields.get('password'));
+                if (password !== fields.get('confirmation')) throw new Error(t('নতুন পাসওয়ার্ড দুটি মিলছে না।', 'The new passwords do not match.'));
+                await changeAccountPassword(user.id, user.email || '', String(fields.get('current')), password);
+                setSecurity(null);
+                setFeedback({ error: false, text: t('পাসওয়ার্ড পরিবর্তন হয়েছে।', 'Your password has been changed.') });
+              }
+            });
+          }}>
+            <fieldset disabled={busy} className="space-y-4">
+              {security === 'email' ? <>
+                <label className="block">{t('নতুন ইমেইল', 'New email')}<input name="email" className={input} type="email" required autoComplete="email" /></label>
+                <p className="text-sm text-gray-500">{t('নিশ্চিতকরণের লিংক বর্তমান এবং নতুন ইমেইলে আসতে পারে।', 'Confirmation links may be sent to both your current and new email addresses.')}</p>
+              </> : <>
+                <label className="block">{t('বর্তমান পাসওয়ার্ড', 'Current password')}<input name="current" className={input} type="password" autoComplete="current-password" required /></label>
+                <label className="block">{t('নতুন পাসওয়ার্ড', 'New password')}<input name="password" className={input} type="password" autoComplete="new-password" required minLength={8} /></label>
+                <label className="block">{t('নতুন পাসওয়ার্ড আবার লিখুন', 'Confirm new password')}<input name="confirmation" className={input} type="password" autoComplete="new-password" required minLength={8} /></label>
+                <p className="text-sm text-gray-500">{t('কমপক্ষে ৮ অক্ষর। বর্তমান পাসওয়ার্ড ভুলে গেলে Forgot Password ব্যবহার করুন।', 'At least 8 characters. Use Forgot Password if you cannot remember your current password.')}</p>
+              </>}
+              <button className={button}>{security === 'email' ? t('নিশ্চিতকরণ পাঠান', 'Send confirmation') : t('পাসওয়ার্ড পরিবর্তন', 'Update password')}</button>
+            </fieldset>
+          </form>
+        </>}
+        {removePhoto !== null && <>
+          <h2 className="font-bold text-xl">{t('এই ছবিটি সরাতে চান?', 'Remove this photo?')}</h2>
+          <button className={button} disabled={busy} onClick={() => void perform(async () => {
+            await persist(removePhoto === 'avatar' ? { image: DEFAULT_AVATAR } : { gallery: gallery.filter((_, i) => i !== removePhoto) });
+            setRemovePhoto(null);
+          }, saved)}>{t('হ্যাঁ, সরান', 'Yes, remove')}</button>
+        </>}
+        {privacy && <>
+          <h2 className="font-bold text-xl">{t('গোপনীয়তা ও প্রোফাইলের তথ্য', 'Privacy and profile information')}</h2>
+          <p>{t('ম্যাচ খোঁজা ও অ্যাকাউন্ট চালানোর জন্য আপনার দেওয়া নাম, ইমেইল ও প্রোফাইল তথ্য সংরক্ষণ করা হয়।', 'Your name, email and profile details are stored to operate your account and help you find matches.')}</p>
+          <p>{t('ডিসকভারি বন্ধ করলে নতুন সদস্যদের কাছ থেকে প্রোফাইল লুকানো হয়। আগের ম্যাচগুলো আপনার প্রোফাইল ও কথোপকথন দেখতে পারে।', 'Turning Discover visibility off hides your profile from new members. Existing matches can still see your profile and conversation.')}</p>
+          <p>{t('অবস্থান দিলে আনুমানিক অবস্থান সংরক্ষণ হয়। অবস্থান শেয়ার করার নিয়ন্ত্রণ আপনার হাতে। ছবি ও গ্যালারি দৃশ্যমান প্রোফাইলের অংশ।', 'Only an approximate location is saved when you provide one. You control location sharing. Photos and gallery images are part of your visible profile.')}</p>
+          <p>{t('মেসেজ Supabase-এ সংরক্ষণ হয়। কথোপকথনের সদস্যরাই মেসেজ পড়তে পারেন। এই চ্যাটে end-to-end encryption নেই।', 'Messages are stored in Supabase and restricted to conversation participants. This chat does not provide end-to-end encryption.')}</p>
+        </>}
+      </div>
+    </div>}
+  </div>;
+}

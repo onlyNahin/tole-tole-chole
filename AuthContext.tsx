@@ -21,8 +21,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const profileRequest = React.useRef(0);
 
   const fetchProfile = async (userId: string, email = user?.email) => {
+    const requestId = ++profileRequest.current;
     try {
       const { data, error } = await supabase
         .from('profiles')
@@ -32,7 +34,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       if (error) {
         console.error('Error fetching profile:', error);
-        return;
+        return error;
       }
 
       if (data) {
@@ -48,6 +50,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const mappedProfile: UserProfile = {
           id: data.id,
           shareCity: data.share_city,
+          gallery: data.gallery || [],
+          discoveryVisible: data.discovery_visible,
+          showActivity: data.show_activity,
+          maxDistance: data.max_distance,
+          minAge: data.min_age,
+          maxAge: data.max_age,
+          language: data.language || 'bn',
+          notifyBrowser: data.notify_browser,
+          notifyEmail: data.notify_email,
+          notifyPromo: data.notify_promo,
+          approximateLat: data.approximate_lat == null ? null : Number(data.approximate_lat),
+          approximateLng: data.approximate_lng == null ? null : Number(data.approximate_lng),
           completion: Math.round(100 * fields.filter(Boolean).length / fields.length),
           name: data.full_name || 'User',
           username: data.username,
@@ -68,12 +82,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           isPremium: data.is_premium,
           isVerified: data.is_verified,
         };
-        if (active.current === userId) setProfile(mappedProfile);
+        if (active.current === userId && requestId === profileRequest.current) setProfile(mappedProfile);
+      } else {
+        return new Error("Profile not found.");
       }
     } catch (err) {
       console.error('Unexpected error fetching profile:', err);
+      return err instanceof Error ? err : new Error('Could not refresh profile.');
     } finally {
-      if (active.current === userId) setIsLoading(false);
+      if (active.current === userId && requestId === profileRequest.current) setIsLoading(false);
     }
   };
 
@@ -82,11 +99,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user ?? null;
       setUser(next);
-      if (next && active.current === next.id) return;
+      const sameUser = next && active.current === next.id;
       active.current = next?.id ?? null;
-      setProfile(null);
-      setIsLoading(Boolean(next));
-      if (next) void fetchProfile(next.id, next.email);
+      if (!sameUser) { setProfile(null); setIsLoading(Boolean(next)); }
+      if (next) setTimeout(() => void fetchProfile(next.id, next.email), 0);
     });
     return () => { active.current = null; subscription.unsubscribe(); };
   }, []);
@@ -98,7 +114,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
   };
 
   const updateProfile = async (updates: Partial<UserProfile>) => {
@@ -106,6 +123,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Map UserProfile fields back to DB fields
     const dbUpdates: any = {};
+    const preferences = {
+      gallery: 'gallery', discoveryVisible: 'discovery_visible', showActivity: 'show_activity',
+      maxDistance: 'max_distance', minAge: 'min_age', maxAge: 'max_age', language: 'language',
+      notifyBrowser: 'notify_browser', notifyEmail: 'notify_email', notifyPromo: 'notify_promo',
+      approximateLat: 'approximate_lat', approximateLng: 'approximate_lng'
+    };
+    for (const [field, column] of Object.entries(preferences)) {
+      if (updates[field] !== undefined) dbUpdates[column] = updates[field];
+    }
     if (updates.shareCity !== undefined) dbUpdates.share_city = updates.shareCity;
     if (updates.name !== undefined) dbUpdates.full_name = updates.name;
     if (updates.firstName !== undefined) dbUpdates.first_name = updates.firstName;
@@ -124,17 +150,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const { data, error } = await supabase
       .from('profiles')
       .update(dbUpdates)
-      .eq('id', user.id);
+      .eq('id', user.id).select('id').single();
 
     if (!error) {
-      await fetchProfile(user.id);
+      const refreshError = await fetchProfile(user.id);
+      if (refreshError) return { data, error: refreshError };
     }
 
     return { data, error };
   };
 
   const refreshProfile = async () => {
-    if (user) await fetchProfile(user.id);
+    if (user) {
+      const error = await fetchProfile(user.id);
+      if (error) throw error;
+    }
   };
 
   const value = {

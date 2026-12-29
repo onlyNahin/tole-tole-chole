@@ -22,7 +22,14 @@ function takeRecoveryLink() {
 }
 
 const tokens = takeRecoveryLink();
+const confirmingEmail = !tokens && new URLSearchParams(window.location.hash.slice(1)).get('type') === 'email_change';
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+if (confirmingEmail) {
+  void supabase.auth.getSession().then(() => {
+    window.history.replaceState(null, '', window.location.pathname + '#/app/profile');
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+}
 
 function startRecovery() {
   if (!tokens?.access_token || !tokens.refresh_token) return null;

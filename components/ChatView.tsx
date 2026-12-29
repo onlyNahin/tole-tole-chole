@@ -1,3 +1,4 @@
+import ProfileGallery from './ProfileGallery';
 
 import React, { useState, useRef, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -150,7 +151,7 @@ const ChatView: React.FC = () => {
 
   // Determine Activity Status text
   if (loading || error || !chatUser || !link) return <p role="status">{error || (loading ? 'Loading conversation...' : 'Conversation unavailable.')}</p>;
-  const activityStatus = chatUser.isOnline ? 'Active now' : (chatUser.lastActive || 'Offline');
+  const activityStatus = chatUser.isOnline ? 'Active now' : (chatUser.lastActive || '');
 
   return (
     <div className="flex flex-col h-full bg-background-light dark:bg-background-dark md:bg-white md:dark:bg-surface-dark w-full relative">
@@ -265,6 +266,8 @@ const ChatView: React.FC = () => {
 
                 {/* Content */}
                 <div className="p-6 overflow-y-auto">
+                    <ProfileGallery images={displayProfile.gallery} name={displayProfile.name} />
+                    <p className="whitespace-pre-wrap break-words dark:text-white">{displayProfile.bio}</p>
                     {/* Action Buttons */}
                     <div className="grid grid-cols-2 gap-3 mt-6 pt-4 border-t border-gray-100 dark:border-gray-700">
                         <button 
@@ -308,7 +311,7 @@ const ChatView: React.FC = () => {
               <p className="text-xs text-gray-500 dark:text-gray-400 font-medium flex items-center gap-1.5">
                  {chatUser.isOnline && <span className="w-1.5 h-1.5 bg-green-500 rounded-full inline-block"></span>}
                  {activityStatus}
-                 <span className="text-[8px] opacity-60">• E2EE</span>
+
               </p>
             </div>
           </div>

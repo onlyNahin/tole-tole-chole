@@ -1,3 +1,4 @@
+import ProfileGallery from './ProfileGallery';
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { supabase } from '../services/supabaseClient';
@@ -6,7 +7,7 @@ import { useSiteConfig } from '../SiteConfigContext';
 import { useReports } from '../ReportContext';
 
 const SwipeView: React.FC = () => {
-  const { profiles, connections, peerId, connect, error, loading, user, refresh } = useMembers();
+  const { profiles, connections, peerId, connect, error, loading, user, refresh } = useMembers(true);
   const { config } = useSiteConfig();
   const { addReport } = useReports();
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -259,7 +260,7 @@ const SwipeView: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2 text-gray-200 text-sm mb-2 font-medium drop-shadow-sm">
                         {currentProfile.isOnline && <span className="w-2.5 h-2.5 bg-green-500 rounded-full border border-white/50"></span>}
-                        {currentProfile.location}
+                        {currentProfile.distance ? "~ " + currentProfile.distance : currentProfile.location}
                     </div>
                   </div>
                 </div>
@@ -282,7 +283,7 @@ const SwipeView: React.FC = () => {
                                     </p>
                                 )}
                                 <p className="text-gray-500 dark:text-gray-400 flex items-center gap-1 mt-1">
-                                    <span className="material-icons-round text-sm">location_on</span> {currentProfile.location}
+                                    <span className="material-icons-round text-sm">location_on</span> {currentProfile.distance ? "~ " + currentProfile.distance : currentProfile.location}
                                 </p>
                                 {/* Activity Status */}
                                 {activityStatus && (
@@ -304,6 +305,7 @@ const SwipeView: React.FC = () => {
                             {currentProfile.bio || "No bio available."}
                         </p>
 
+                        <ProfileGallery images={currentProfile.gallery} name={currentProfile.name} />
                         <h3 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3">Interests</h3>
                         <div className="flex flex-wrap gap-2 mb-6">
                             {(currentProfile.interests || []).slice(0, 5).map((interest, i) => ( 

@@ -7,6 +7,18 @@ export interface UserProfile {
   location: string;
   distance: string;
   shareCity?: boolean;
+  gallery?: string[];
+  discoveryVisible?: boolean;
+  showActivity?: boolean;
+  maxDistance?: number;
+  minAge?: number;
+  maxAge?: number;
+  language?: 'bn' | 'en';
+  notifyBrowser?: boolean;
+  notifyEmail?: boolean;
+  notifyPromo?: boolean;
+  approximateLat?: number | null;
+  approximateLng?: number | null;
   completion?: number;
   bio: string;
   image: string;

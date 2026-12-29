@@ -1,3 +1,4 @@
+import ProfileGallery from './ProfileGallery';
 
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -132,6 +133,7 @@ const ConnectionsView: React.FC = () => {
                         </div>
                     ) : null}
                     
+                    <ProfileGallery images={selectedProfile.gallery} name={selectedProfile.name} />
                     {/* Action Buttons based on Relationship */}
                     {isFriend ? (
                         <div className="grid grid-cols-2 gap-3 mt-4">
