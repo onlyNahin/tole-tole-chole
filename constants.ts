@@ -1,5 +1,5 @@
 
-import { UserProfile, Message, Report, AdminStat, UserReview, SiteConfig, AdminNotification, Moderator, ChatSession, SystemLog, ModerationItem } from './types';
+import { UserProfile, Message, Report, AdminStat, UserReview, AdminNotification, Moderator, ChatSession, SystemLog, ModerationItem } from './types';
 
 export const INTERESTS_LIST = [
   '☕ টং-এর চা', '📹 YouTuber', '📱 Facebooking', '📸 Insta Reels',
@@ -327,82 +327,7 @@ export const MOCK_SYSTEM_LOGS: SystemLog[] = [
   { id: 'LOG-1019', action: 'Bulk Email Export', admin: 'Admin User', target: 'All Users', timestamp: '2023-10-23 16:20', ip: '192.168.1.5', status: 'Success' },
 ];
 
-export const DEFAULT_SITE_CONFIG: SiteConfig = {
-  appName: 'তলে তলে চলে',
-  heroTitle: '<span class="text-primary">চুপিচুপি</span> প্রেম, <br/> মন ভরা <span class="text-secondary">আনন্দ</span>',
-  heroSubtitle: 'রাজশাহীর বাতাসে প্রেমের ঘ্রাণ! পদ্মা পাড়ের আড্ডার জন্য পারফেক্ট সঙ্গী খুঁজুন একদম গোপনে।',
-  heroImage: 'https://images.unsplash.com/photo-1542316900-e1709c00b026?w=800&auto=format&fit=crop&q=60',
-  featureTitle: "কেন 'তলে তলে চলে'?",
-  reviewsTitle: 'রাজশাহীবাসীরা কি বলছে?',
-  showUserCount: true,
-  userCountText: '১,৫০০+ রাজশাহী ইউজার',
-  reviews: USER_REVIEWS,
-  primaryColor: '#E63946',
-  secondaryColor: '#F4A261',
-  termsAndConditions: `<h3>Terms and Conditions</h3><p>Welcome to <b>Tole Tole Chole</b>. By using this service, you agree to the following terms:</p><ul><li>You must be at least 18 years old to use this service.</li><li>Respect other users. Harassment, hate speech, or inappropriate content is strictly prohibited.</li><li>We are not responsible for offline interactions. Please stay safe when meeting in person.</li><li>Profile information must be accurate. Fake profiles will be banned.</li></ul><p><i>We reserve the right to modify these terms at any time.</i></p>`,
-  premiumPlans: [
-    { id: '1m', duration: '১ মাস', price: '৪৯৯', save: '' },
-    { id: '6m', duration: '৬ মাস', price: '১৯৯৯', save: '৩৩% ছাড়', popular: true },
-    { id: '12m', duration: '১২ মাস', price: '২৯৯৯', save: '৫০% ছাড়' },
-  ],
-  premiumFeatures: [
-    { id: '1', icon: 'favorite', title: 'আনলিমিটেড লাইক', desc: 'যত খুশি সোয়াইপ করুন, কোনো বাধা নেই।' },
-    { id: '2', icon: 'visibility', title: 'কে লাইক দিয়েছে', desc: 'ম্যাচ হওয়ার আগেই দেখুন কে আপনাকে পছন্দ করেছে।' },
-    { id: '3', icon: 'flight', title: 'পাসপোর্ট', desc: 'রাজশাহীর বাইরেও অন্য শহরে ম্যাচ খুঁজুন।' },
-    { id: '4', icon: 'replay', title: 'আনলিমিটেড রিওয়াইন্ড', desc: 'ভুল করে সোয়াইপ করেছেন? ফিরে যান পেছনে।' },
-    { id: '5', icon: 'star', title: '৫টি সুপার লাইক', desc: 'প্রতি সপ্তাহে ৫টি ফ্রি সুপার লাইক।' },
-  ],
-  premiumPermissions: {
-    allowUnlimitedSwipes: true,
-    allowSeeLikes: true,
-    allowPassport: true,
-    allowRewind: true,
-    allowAdvancedFilters: true,
-    removeAds: true,
-    allowPriorityLikes: true,
-    allowMessageBeforeMatch: false,
-    allowReadReceipts: true,
-    allowIncognitoMode: false,
-    superLikesPerMonth: 5,
-    boostsPerMonth: 1,
-    dailyTopPicksCount: 10
-  },
-  paymentGatewayUrl: 'https://www.bkash.com/',
-  footerText: '© 2024 Tole Tole Chole. রাজশাহী, বাংলাদেশ। সর্বস্বত্ব সংরক্ষিত।',
-  socialLinks: {
-    facebook: 'https://facebook.com',
-    instagram: 'https://instagram.com',
-    twitter: 'https://twitter.com'
-  },
-  developerPageUrl: '#',
-  favicon: '',
-  brandingIcon: '',
-  interests: INTERESTS_LIST,
-  aboutPage: {
-    title: 'আমাদের সম্পর্কে',
-    subtitle: 'রাজশাহীর প্রাণের স্পন্দন, ভালোবাসার নতুন ঠিকানা।',
-    storyTitle: 'গল্পটা শুরু যেখানে',
-    storyContent: 'পদ্মা পাড়ের আড্ডা, টি-বাঁধের বাতাস, আর রাজশাহী বিশ্ববিদ্যালয়ের সবুজ চত্বর - সব মিলিয়ে রাজশাহী এক ভালোবাসার শহর। কিন্তু ডিজিটাল যুগে সেই ভালোবাসাকে খুঁজে পাওয়ার জন্য কোনো বিশ্বস্ত এবং লোকাল মাধ্যম ছিল না। সেই অভাব থেকেই \'তলে তলে চলে\' এর জন্ম। আমরা চেয়েছি এমন একটি প্ল্যাটফর্ম তৈরি করতে যা হবে একান্তই আমাদের, রাজশাহীর মানুষের জন্য।',
-    missionTitle: 'আমাদের লক্ষ্য',
-    missionContent: 'আমাদের মূল লক্ষ্য হলো একটি নিরাপদ, পরিচ্ছন্ন এবং বিশ্বস্ত কমিউনিটি গড়ে তোলা। আমরা বিশ্বাস করি, প্রযুক্তি মানুষকে কাছে টানার জন্য, দূরে ঠেলে দেওয়ার জন্য নয়। তাই আমরা ভেরিফাইড প্রোফাইল এবং কঠোর প্রাইভেসি পলিসির মাধ্যমে নিশ্চিত করি যেন আপনার ডেটিং অভিজ্ঞতা হয় সুখকর এবং নিরাপদ।',
-    whyUsTitle: 'কেন আমরা আলাদা?',
-    whyUsPoints: [
-      'শুধুমাত্র রাজশাহীর ভেরিফাইড ইউজার',
-      'সম্পূর্ণ বাংলা ইন্টারফেস',
-      'উন্নত নিরাপত্তা ব্যবস্থা ও মডারেশন',
-      'প্রিমিয়াম ফিচার ও আনলিমিটেড লাইক',
-      'লোকাল ইভেন্ট ও মিটআপ (শীঘ্রই আসছে)',
-      'সার্বক্ষণিক সাপোর্ট টিম'
-    ],
-    contactTitle: 'যোগাযোগ করুন',
-    contactSubtitle: 'কোনো প্রশ্ন বা পরামর্শ আছে? আমাদের জানান। আমরা আপনার অপেক্ষায় আছি।',
-    contactEmail: 'contact@toletolechole.com'
-  },
-  maintenanceMode: false,
-  allowNewRegistrations: true,
-  globalAnnouncement: '',
-  freeDailySwipes: 20
-};
+export { DEFAULT_SITE_CONFIG } from './siteDefaults';
 
 export const ADMIN_NOTIFICATIONS: AdminNotification[] = [
   { id: 'notif-1', type: 'user', title: 'New Registration', message: 'Sojol Ahmed joined from Kazla.', time: '2 mins ago', isRead: false, image: 'https://i.pravatar.cc/150?u=50' },

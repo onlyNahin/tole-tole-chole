@@ -1,8 +1,9 @@
 
-import React, { createContext, useState, useContext, useEffect } from 'react';
+import React, { createContext, useState, useContext, useEffect, useLayoutEffect } from 'react';
 import { SiteConfig } from './types';
 import { DEFAULT_SITE_CONFIG } from './constants';
 import { supabase } from './services/supabaseClient';
+import { resolveSiteAssets } from './services/resolveSiteAssets';
 
 interface AccessibilityConfig {
   highContrast: boolean;
@@ -41,47 +42,52 @@ export const SiteConfigProvider: React.FC<{ children: React.ReactNode }> = ({ ch
 
   const fetchConfig = async () => {
     setIsLoading(true);
-    const { data, error } = await supabase
-      .from('site_config')
-      .select('*')
-      .eq('id', 'default')
-      .single();
+    try {
+      const { data, error } = await supabase
+        .from('site_config')
+        .select('*')
+        .eq('id', 'default')
+        .single();
 
-    if (error) {
-      console.error('Error fetching site config:', error);
-      setConfig(DEFAULT_SITE_CONFIG);
-    } else if (data) {
-      setConfig({
-        appName: data.app_name,
-        primaryColor: data.primary_color,
-        secondaryColor: data.secondary_color,
-        brandingIcon: data.branding_icon,
-        favicon: data.favicon,
-        heroTitle: data.hero_title,
-        heroSubtitle: data.hero_subtitle,
-        heroImage: data.hero_image,
-        featureTitle: data.feature_title,
-        reviewsTitle: data.reviews_title,
-        showUserCount: data.show_user_count,
-        userCountText: data.user_count_text,
-        reviews: data.reviews || [],
-        termsAndConditions: data.terms_and_conditions,
-        premiumPlans: data.premium_plans || [],
-        premiumFeatures: data.premium_features || [],
-        premiumPermissions: data.premium_permissions || DEFAULT_SITE_CONFIG.premiumPermissions,
-        paymentGatewayUrl: data.payment_gateway_url,
-        footerText: data.footer_text,
-        socialLinks: data.social_links || DEFAULT_SITE_CONFIG.socialLinks,
-        developerPageUrl: data.developer_page_url,
-        interests: data.interests || [],
-        aboutPage: data.about_page || DEFAULT_SITE_CONFIG.aboutPage,
-        maintenanceMode: data.maintenance_mode,
-        allowNewRegistrations: data.allow_new_registrations,
-        globalAnnouncement: data.global_announcement,
-        freeDailySwipes: data.free_daily_swipes
-      });
+      if (error) {
+        console.error('Error fetching site config:', error);
+        setConfig(DEFAULT_SITE_CONFIG);
+      } else if (data) {
+        setConfig(await resolveSiteAssets({
+          appName: data.app_name,
+          primaryColor: data.primary_color,
+          secondaryColor: data.secondary_color,
+          brandingIcon: data.branding_icon,
+          favicon: data.favicon,
+          heroTitle: data.hero_title,
+          heroSubtitle: data.hero_subtitle,
+          heroImage: data.hero_image,
+          featureTitle: data.feature_title,
+          reviewsTitle: data.reviews_title,
+          showUserCount: data.show_user_count,
+          userCountText: data.user_count_text,
+          reviews: data.reviews || [],
+          termsAndConditions: data.terms_and_conditions,
+          premiumPlans: data.premium_plans || [],
+          premiumFeatures: data.premium_features || [],
+          premiumPermissions: data.premium_permissions || DEFAULT_SITE_CONFIG.premiumPermissions,
+          paymentGatewayUrl: data.payment_gateway_url,
+          footerText: data.footer_text,
+          socialLinks: data.social_links || DEFAULT_SITE_CONFIG.socialLinks,
+          developerPageUrl: data.developer_page_url,
+          interests: data.interests || [],
+          aboutPage: data.about_page || DEFAULT_SITE_CONFIG.aboutPage,
+          maintenanceMode: data.maintenance_mode,
+          allowNewRegistrations: data.allow_new_registrations,
+          globalAnnouncement: data.global_announcement,
+          freeDailySwipes: data.free_daily_swipes
+        }));
+      }
+    } catch (error) {
+      console.error('Error loading site config:', error);
+    } finally {
+      setIsLoading(false);
     }
-    setIsLoading(false);
   };
 
   useEffect(() => {
@@ -178,7 +184,7 @@ export const SiteConfigProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     }
   }, [config.favicon]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const hexToRgb = (hex: string) => {
       let c: any;
       if (/^#([A-Fa-f0-9]{3}){1,2}$/.test(hex)) {

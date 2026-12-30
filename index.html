@@ -4,6 +4,14 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/png" href="/branding/site-logo.png" />
+    <link rel="preload" as="image" href="/branding/site-logo.png" />
+    <link rel="preload" as="image" href="/branding/padma-river.jpg" />
+    <script>
+      try {
+        document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
+      } catch {}
+    </script>
     <title>Tole Tole Chole - Rajshahi Dating</title>
     <script src="https://cdn.tailwindcss.com?plugins=forms,typography"></script>
     <link href="https://fonts.googleapis.com" rel="preconnect"/>

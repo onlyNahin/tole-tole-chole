@@ -97,7 +97,7 @@ const LandingPage: React.FC = () => {
             <div className="w-full md:w-5/12 relative order-1 md:order-2 flex justify-center md:justify-start">
               <div className="relative w-full max-w-md animate-float">
                 <div className="absolute inset-0 bg-secondary/20 rounded-full filter blur-3xl transform scale-90"></div>
-                <img src={config.heroImage} alt="Couple on rickshaw" className="relative z-10 w-full rounded-xl shadow-2xl transform hover:scale-105 transition-transform duration-500" />
+                <img src={config.heroImage} alt="রাজশাহীর পদ্মা নদী" width={1376} height={768} fetchPriority="high" decoding="async" className="relative z-10 w-full rounded-xl shadow-2xl transform hover:scale-105 transition-transform duration-500" />
               </div>
             </div>
           </div>
